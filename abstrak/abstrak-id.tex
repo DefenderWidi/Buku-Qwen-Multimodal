@@ -1,0 +1,30 @@
+\begin{center}
+  \large\textbf{ABSTRAK}
+\end{center}
+
+\addcontentsline{toc}{chapter}{ABSTRAK}
+
+\vspace{2ex}
+
+\begingroup
+% Menghilangkan padding
+\setlength{\tabcolsep}{0pt}
+
+\noindent
+\begin{tabularx}{\textwidth}{l >{\centering}m{2em} X}
+  Nama Mahasiswa    & : & Defender Artha Widiprasetyo \\
+
+  Judul Tugas Akhir & : & Question Answering Multimodal Citra dan Audio Berbasis Model Qwen dengan Metode Retrieval-Augmented Generation (RAG) \\
+
+  Pembimbing        & : & 1. Ir. Arta Kusuma Hernanda, S.T., M.T. \\
+                    &   & 2. Reza Fuad Rachmadi, S.T., M.T., Ph.D. \\
+\end{tabularx}
+\endgroup
+
+Perkembangan \textit{Large Language Model} (LLM) telah mendorong pemanfaatan kecerdasan buatan dalam sistem \textit{question answering}. Namun, LLM memiliki keterbatasan karena pengetahuan yang digunakan bersifat statis dan dapat menghasilkan jawaban yang tidak sesuai fakta atau \textit{hallucination}. Permasalahan tersebut menjadi semakin penting pada layanan informasi yang membutuhkan jawaban berbasis dokumen lokal dan spesifik terhadap suatu institusi. Untuk mengatasi keterbatasan tersebut, metode \textit{Retrieval-Augmented Generation} (RAG) digunakan dengan menggabungkan kemampuan generatif model bahasa dan mekanisme pencarian informasi dari basis pengetahuan eksternal. Penelitian ini bertujuan untuk merancang, mengimplementasikan, dan mengevaluasi sistem \textit{question answering} multimodal berbasis model Qwen dengan metode RAG pada lingkungan komputasi terbatas.
+
+Sistem yang dikembangkan menggunakan basis pengetahuan berbasis dokumen tekstual yang diproses melalui tahapan ekstraksi teks, \textit{chunking}, embedding, dan pengindeksan menggunakan FAISS. Input teks diproses melalui jalur RAG, sedangkan input citra dan audio diproses menggunakan model Qwen multimodal untuk mendukung skenario pemahaman citra, pemahaman audio, serta kombinasi input multimodal dengan konteks hasil retrieval. Pengujian dilakukan pada skenario \textit{text-only RAG}, \textit{image-only}, \textit{audio-only}, \textit{text-image RAG}, dan \textit{text-audio RAG}. Penelitian ini juga membandingkan metode \textit{chunking} \textit{fixed-size} dan \textit{recursive}, serta membandingkan konfigurasi representasi numerik model berupa FP32, FP16, dan 4-bit NF4. Selain itu, dilakukan pengujian tambahan INT8 \textit{Weight-Only} A16W8 pada konfigurasi \textit{fixed-size} untuk menganalisis pengaruhnya terhadap \textit{latency} dan kebutuhan memori GPU.
+
+Evaluasi dilakukan menggunakan metrik BLEU-1, ROUGE-L F1, \textit{context precision}, \textit{context recall}, \textit{cosine similarity}, \textit{latency}, dan kebutuhan memori GPU. Hasil pengujian menunjukkan bahwa sistem RAG mampu mengambil konteks yang relevan dan menghasilkan jawaban yang sesuai dengan dokumen sumber pada beberapa skenario. Konfigurasi FP16 memberikan kualitas keluaran yang paling seimbang pada banyak skenario RAG, terutama pada konfigurasi \textit{fixed-size}. Konfigurasi 4-bit NF4 memberikan kebutuhan memori GPU paling rendah, tetapi tidak selalu menghasilkan \textit{latency} paling rendah karena adanya overhead kuantisasi dan dekuantisasi. Hasil pengujian tambahan menunjukkan bahwa INT8 \textit{Weight-Only} A16W8 mampu menurunkan \textit{latency} pada beberapa skenario \textit{fixed-size}, meskipun penghematan memorinya masih berada di antara FP16 dan 4-bit NF4. Dengan demikian, pemilihan konfigurasi model perlu mempertimbangkan \textit{trade-off} antara kualitas keluaran, waktu respons, dan kebutuhan memori GPU.
+
+Kata Kunci: \textit{Question Answering}, Qwen, \textit{Retrieval-Augmented Generation}, RAG, Multimodal, FP32, FP16, 4-bit NF4, INT8 \textit{Weight-Only}.

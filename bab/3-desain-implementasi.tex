@@ -1,0 +1,1326 @@
+% BAB III -- DESAIN DAN IMPLEMENTASI
+% Paket yang diperlukan pada preamble:
+% \usepackage{graphicx}
+% \usepackage{float}
+% \usepackage{longtable}
+% \usepackage{listings}
+% \usepackage{amsmath}
+%
+% Gambar utama menggunakan berkas final pada folder gambar.
+
+\chapter{DESAIN DAN IMPLEMENTASI}
+\label{chap:desain-implementasi}
+
+Bab ini menjelaskan desain dan implementasi sistem \textit{question answering} multimodal berbasis model Qwen dan metode RAG. Pembahasan mencakup ruang lingkup pengembangan sistem, lingkungan implementasi dan pengujian, data penelitian, \textit{preprocessing}, pembangunan indeks pengetahuan, perancangan sistem, implementasi \textit{pipeline}, konfigurasi representasi numerik model, desain pengujian, serta metode analisis. Eksperimen digunakan untuk memvalidasi sistem yang dikembangkan dan untuk menilai pengaruh karakteristik \textit{pipeline}, konfigurasi \textit{chunking}, serta konfigurasi representasi numerik model terhadap kualitas keluaran, kualitas \textit{retrieval}, \textit{latency}, dan kebutuhan memori GPU.
+
+\section{Desain Penelitian}
+\label{sec:desain-penelitian}
+
+Penelitian ini menggunakan pendekatan eksperimental melalui pengembangan sistem \textit{question answering} multimodal berbasis keluarga model Qwen dan metode \textit{Retrieval-Augmented Generation} (RAG). Sistem dirancang untuk menerima pertanyaan teks serta masukan tambahan berupa citra atau audio. Dokumen tekstual digunakan sebagai basis pengetahuan, sedangkan citra dan audio diproses pada saat sistem menerima pertanyaan multimodal.
+
+Penelitian tidak menggunakan satu model omnimodal. Sistem dibangun menggunakan arsitektur modular yang terdiri atas model teks, model \textit{vision-language}, model \textit{audio-language}, model \textit{embedding}, dan indeks vektor FAISS. Pemisahan tersebut memungkinkan setiap modalitas diproses oleh model yang sesuai, kemudian representasi tekstual hasil pemrosesan citra atau audio digunakan bersama konteks dokumen untuk menghasilkan jawaban akhir.
+
+\subsection{Ruang Lingkup Pengembangan Sistem}
+\label{subsec:ruang-lingkup-pengembangan-sistem}
+
+Pengembangan sistem pada penelitian ini tidak hanya mencakup pengujian performa model, tetapi juga perancangan alur \textit{question answering} yang dapat memanfaatkan dokumen, citra, dan audio secara terintegrasi. Sistem dikembangkan untuk menerima pertanyaan pengguna, memvalidasi masukan, memilih \textit{pipeline} sesuai modalitas, melakukan \textit{retrieval} terhadap basis pengetahuan, menyusun \textit{prompt}, memanggil model Qwen yang sesuai, dan mengembalikan jawaban beserta informasi sumber.
+
+Ruang lingkup pengembangan sistem mencakup lima komponen utama. Komponen pertama adalah basis pengetahuan berbasis dokumen ITS yang diproses menjadi indeks vektor. Komponen kedua adalah antarmuka dan \textit{backend} yang menangani permintaan pengguna. Komponen ketiga adalah \textit{pipeline} RAG untuk pertanyaan teks. Komponen keempat adalah integrasi masukan citra dan audio melalui model multimodal. Komponen kelima adalah manajemen model dan memori GPU agar model teks, visual, dan audio dapat digunakan pada perangkat dengan kapasitas memori terbatas.
+
+Eksperimen dalam penelitian ini ditempatkan sebagai tahap evaluasi terhadap sistem yang telah dikembangkan. Dengan demikian, hasil pengujian tidak hanya digunakan untuk membandingkan skor metrik, tetapi juga untuk menilai apakah rancangan sistem \textit{question answering} multimodal dapat bekerja secara konsisten pada skenario teks, citra, audio, dan kombinasi modalitas dengan dokumen.
+
+Eksperimen disusun dalam tiga dimensi analisis. Dimensi pertama adalah perbedaan karakteristik \textit{pipeline} berdasarkan modalitas masukan, yaitu teks, citra, dan audio. Dimensi kedua adalah perbandingan konfigurasi \textit{chunking} pada skenario berbasis RAG. Dimensi ketiga adalah perbandingan konfigurasi representasi numerik model, yaitu FP32, FP16, dan 4-bit \textit{NormalFloat 4} (NF4). Evaluasi dilakukan berdasarkan kualitas keluaran, kualitas \textit{retrieval}, \textit{latency}, dan kebutuhan memori GPU. Seluruh pengujian ditempatkan sebagai evaluasi domain tertutup pada dokumen dan layanan ITS yang digunakan dalam penelitian.
+
+Tiga dimensi eksperimen tersebut ditunjukkan pada Gambar~\ref{fig:dimensi-eksperimen}. Diagram ini memperlihatkan bahwa evaluasi tidak hanya membandingkan konfigurasi representasi numerik model, tetapi juga mempertimbangkan perbedaan modalitas masukan dan konfigurasi \textit{chunking} pada skenario berbasis RAG.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{gambar/dimensi_eksperimen.png}
+    \caption{Tiga dimensi eksperimen penelitian}
+    \label{fig:dimensi-eksperimen}
+\end{figure}
+
+\subsection{Tahapan Penelitian}
+\label{subsec:tahapan-penelitian}
+
+Tahapan penelitian disusun untuk menggambarkan rangkaian proses mulai dari persiapan data, pembangunan sistem, pelaksanaan eksperimen, hingga analisis hasil. Rangkaian tahapan penelitian ditunjukkan pada Gambar~\ref{fig:tahapan-penelitian}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{gambar/tahapan_penelitian.png}
+    \caption{Tahapan penelitian}
+    \label{fig:tahapan-penelitian}
+\end{figure}
+
+Tahap pertama adalah pengumpulan data yang mencakup dokumen basis pengetahuan, pertanyaan teks, citra, audio, dan \textit{ground truth}. Dokumen basis pengetahuan digunakan sebagai sumber informasi pada skenario berbasis RAG, sedangkan pertanyaan, citra, audio, dan \textit{ground truth} digunakan sebagai data uji.
+
+Tahap kedua adalah \textit{preprocessing} sesuai karakteristik modalitas. Teks dokumen diekstraksi dan dinormalisasi sebelum digunakan dalam pembangunan indeks. Citra divalidasi agar dapat diterima oleh model visual, sedangkan audio disiapkan sesuai format dan \textit{sampling rate} yang dibutuhkan oleh model audio.
+
+Tahap ketiga adalah implementasi konfigurasi \textit{chunking}. \textit{Structure-aware fixed-size chunking with overlap} digunakan sebagai konfigurasi utama, sedangkan \textit{recursive chunking} digunakan sebagai konfigurasi pembanding yang menghasilkan potongan lebih granular. Perbandingan dilakukan pada dokumen yang sama tanpa mengasumsikan bahwa salah satu konfigurasi selalu lebih baik pada seluruh dataset.
+
+Tahap keempat adalah pembangunan indeks pengetahuan. Setiap \textit{chunk} diubah menjadi \textit{embedding}, dinormalisasi menggunakan norma $L_2$, dan dimasukkan ke indeks FAISS bersama metadata sumber. Proses tersebut menghasilkan indeks \textit{fixed-size} sebagai indeks utama dan indeks \textit{recursive} sebagai indeks pembanding.
+
+Tahap kelima adalah implementasi sistem \textit{question answering}. Aplikasi menyediakan tiga \textit{pipeline} utama, yaitu \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG}. Selain itu, \textit{pipeline image-only} dan \textit{audio-only} diimplementasikan khusus untuk pengujian kemampuan dasar model multimodal dan tidak tersedia sebagai mode pada aplikasi pengguna.
+
+Tahap keenam adalah pelaksanaan eksperimen. Tiga kategori RAG dijalankan menggunakan indeks \textit{fixed-size} dan \textit{recursive}, sedangkan \textit{image-only} dan \textit{audio-only} tidak menggunakan indeks. Susunan tersebut menghasilkan delapan skenario evaluasi. Setiap skenario dijalankan pada FP32, FP16, dan 4-bit NF4 dengan data, batas token, parameter \textit{retrieval}, serta perangkat keras yang dikendalikan.
+
+Tahap ketujuh adalah evaluasi hasil. Kualitas keluaran, kualitas \textit{retrieval}, dan \textit{latency} dinilai sesuai karakteristik skenario. \textit{Profiling} kebutuhan memori GPU dilakukan pada lima skenario representatif yang menggunakan konfigurasi utama \textit{fixed-size}. Pemilihan tersebut memusatkan pengukuran memori pada pengaruh konfigurasi representasi numerik model dalam konfigurasi sistem utama.
+
+Tahap terakhir adalah analisis hasil. Analisis membandingkan performa antarskenario, konfigurasi \textit{chunking}, serta konfigurasi FP32, FP16, dan 4-bit NF4. Rekomendasi disusun berdasarkan \textit{trade-off} antara kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU.
+
+\subsection{Diagram Metodologi Penelitian}
+\label{subsec:diagram-metodologi}
+
+Diagram metodologi penelitian merangkum hubungan antara pembangunan basis pengetahuan, pelaksanaan skenario pengujian, evaluasi, dan analisis. Alur metodologi ditunjukkan pada Gambar~\ref{fig:diagram-metodologi-penelitian}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\linewidth]{gambar/metodologi_penelitian.png}
+    \caption{Diagram metodologi penelitian}
+    \label{fig:diagram-metodologi-penelitian}
+\end{figure}
+
+Metodologi diawali dengan \textit{preprocessing} dokumen dan penerapan konfigurasi \textit{chunking}. Konfigurasi utama menggunakan \textit{structure-aware fixed-size chunking with overlap}, sedangkan \textit{recursive chunking} digunakan sebagai pembanding. Hasil kedua konfigurasi diubah menjadi \textit{embedding} menggunakan all-MiniLM-L6-v2, dinormalisasi menggunakan norma $L_2$, dan disimpan pada indeks FAISS yang terpisah.
+
+Data uji terdiri atas pertanyaan teks, citra, audio, dan \textit{ground truth}. Tiga kategori RAG masing-masing diuji dengan indeks utama dan indeks pembanding, sedangkan \textit{image-only} dan \textit{audio-only} digunakan sebagai skenario non-\textit{retrieval}. Delapan skenario tersebut dijalankan pada FP32, FP16, dan 4-bit NF4. Jawaban, konteks hasil \textit{retrieval}, \textit{latency}, serta status pengujian disimpan untuk proses evaluasi.
+
+Evaluasi kualitas keluaran dan \textit{retrieval} dilakukan pada skenario yang sesuai. \textit{Profiling} kebutuhan memori GPU dibatasi pada lima skenario \textit{fixed-size} sebagai konfigurasi utama. Seluruh hasil selanjutnya dianalisis untuk memperoleh rekomendasi berdasarkan \textit{trade-off} kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU.
+
+\section{Lingkungan Implementasi dan Pengujian}
+\label{sec:lingkungan-implementasi-pengujian}
+
+Implementasi dan pengujian dilakukan menggunakan satu konfigurasi perangkat keras dan lingkungan perangkat lunak yang sama. Pengendalian lingkungan tersebut ditujukan agar perbedaan hasil tidak berasal dari pergantian perangkat, versi pustaka, atau kapasitas memori yang digunakan.
+
+\subsection{Spesifikasi Perangkat Keras}
+\label{subsec:spesifikasi-perangkat-keras}
+
+Spesifikasi perangkat keras ditunjukkan pada Tabel~\ref{tab:perangkat-keras}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{4.0cm} p{9.0cm}}
+    \caption{Spesifikasi perangkat keras implementasi dan pengujian}
+    \label{tab:perangkat-keras} \\
+    \hline
+    \textbf{Komponen} & \textbf{Spesifikasi} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{2}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Komponen} & \textbf{Spesifikasi} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    Prosesor & Intel Xeon E5-2673 v4 \\
+    GPU & NVIDIA GeForce RTX 5080 \\
+    Kapasitas memori GPU & 16 GB \\
+    RAM & 32 GB \\
+    Kapasitas penyimpanan yang dialokasikan & NVMe 50 GB \\
+    CUDA yang tersedia pada lingkungan pengujian & 13.0 \\
+\end{longtable}
+}
+
+GPU digunakan untuk inferensi model teks, visual, dan audio. Konfigurasi perangkat keras dipertahankan sama pada FP32, FP16, dan 4-bit NF4. Oleh karena itu, perbedaan performa dianalisis sebagai hasil interaksi antara konfigurasi representasi numerik dan karakteristik \textit{pipeline}, bukan sebagai akibat penggunaan perangkat yang berbeda.
+
+\subsection{Spesifikasi Perangkat Lunak}
+\label{subsec:spesifikasi-perangkat-lunak}
+
+Perangkat lunak utama ditunjukkan pada Tabel~\ref{tab:perangkat-lunak}. Versi pustaka inti dipertahankan sama pada seluruh konfigurasi eksperimen.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{4.3cm} p{5.3cm} p{3.4cm}}
+    \caption{Perangkat lunak yang digunakan}
+    \label{tab:perangkat-lunak} \\
+    \hline
+    \textbf{Komponen} & \textbf{Perangkat Lunak} & \textbf{Versi atau Keterangan} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{3}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Komponen} & \textbf{Perangkat Lunak} & \textbf{Versi atau Keterangan} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    Bahasa pemrograman & Python & 3.11 \\
+    Model dan \textit{processor} & Transformers & 4.48.3 \\
+    \textit{Embedding} teks & SentenceTransformers & 5.2.3 \\
+    Indeks vektor & FAISS & 1.13.2 \\
+    Kuantisasi & BitsAndBytes & 0.49.2 \\
+    Evaluasi RAG & RAGAS & 0.4.3 \\
+\end{longtable}
+}
+
+Versi yang tidak tercatat pada berkas hasil eksperimen tidak ditambahkan ke tabel untuk menghindari pencantuman informasi yang tidak dapat diverifikasi kembali setelah lingkungan pengujian dihentikan.
+
+\subsection{Model yang Digunakan}
+\label{subsec:model-digunakan}
+
+Model dipilih berdasarkan fungsi setiap komponen. Rincian model ditunjukkan pada Tabel~\ref{tab:model-digunakan}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{3.2cm} p{4.5cm} p{5.3cm}}
+    \caption{Model yang digunakan dalam sistem}
+    \label{tab:model-digunakan} \\
+    \hline
+    \textbf{Jenis Model} & \textbf{Nama Model} & \textbf{Fungsi} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{3}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Jenis Model} & \textbf{Nama Model} & \textbf{Fungsi} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    Model teks & Qwen2.5-1.5B-Instruct & Menghasilkan jawaban pada \textit{text-only RAG} dan jawaban akhir pada skenario RAG multimodal. \\
+    Model \textit{vision-language} & Qwen2-VL-2B-Instruct & Memahami citra pada \textit{image-only} dan mengekstraksi bukti visual pada \textit{text-image RAG}. \\
+    Model \textit{audio-language} & Qwen2-Audio-7B-Instruct & Memahami audio pada \textit{audio-only} dan menghasilkan transkripsi atau konteks tekstual pada \textit{text-audio RAG}. \\
+    Model \textit{embedding} & all-MiniLM-L6-v2 & Mengubah kueri dan \textit{chunk} dokumen menjadi vektor berdimensi 384. \\
+\end{longtable}
+}
+
+\section{Data Penelitian}
+\label{sec:data-penelitian}
+
+Data penelitian dibagi menjadi dokumen basis pengetahuan, data uji, dan \textit{ground truth}. Dokumen basis pengetahuan digunakan sebagai sumber pada proses \textit{retrieval}, sedangkan data uji dan \textit{ground truth} digunakan untuk mengevaluasi keluaran sistem. Basis pengetahuan terdiri atas 15 dokumen tekstual. Data uji terdiri atas lima kelompok yang masing-masing berjumlah 10 data, yaitu \textit{text-only RAG}, \textit{image-only}, \textit{audio-only}, \textit{text-image RAG}, dan \textit{text-audio RAG}. Seluruh data ditempatkan dalam ruang lingkup domain layanan dan dokumen ITS sehingga hasil penelitian merepresentasikan performa sistem pada domain tertutup tersebut.
+
+\subsection{Dokumen Basis Pengetahuan}
+\label{subsec:dokumen-basis-pengetahuan}
+
+Basis pengetahuan terdiri atas 15 dokumen tekstual yang memuat layanan digital akademik, administrasi akademik, penelitian, pengabdian masyarakat, kolaborasi internasional, beasiswa, dan dukungan publikasi ITS. Seluruh dokumen diperoleh dari website resmi ITS dan unit resmi terkait, kemudian disimpan secara lokal sebagai basis pengetahuan penelitian. Penyimpanan lokal dilakukan agar isi dokumen yang digunakan dalam eksperimen tidak berubah selama proses pengujian. Seluruh dokumen digunakan sebagai sumber informasi yang sama pada setiap konfigurasi eksperimen berbasis RAG. Dokumen tidak mengalami perubahan isi selama perbandingan FP32, FP16, 4-bit NF4, maupun konfigurasi \textit{chunking}.
+
+Daftar dokumen yang digunakan ditunjukkan pada Tabel~\ref{tab:dokumen-basis-pengetahuan-bab3}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{4.3cm} p{3.0cm} p{5.7cm}}
+    \caption{Dokumen sumber pada basis pengetahuan}
+    \label{tab:dokumen-basis-pengetahuan-bab3} \\
+    \hline
+    \textbf{Nama Dokumen} & \textbf{Jenis Informasi} & \textbf{Ringkasan Isi} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{3}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Nama Dokumen} & \textbf{Jenis Informasi} & \textbf{Ringkasan Isi} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    Panduan Mahasiswa Baru DPTSI 2025 & Layanan digital akademik & Panduan myITS Portal, email ITS, SIAKAD, presensi, MFA, dan layanan teknologi informasi mahasiswa. \\
+
+    Pengumuman Kelengkapan Seminar Pra Proposal TA Gasal 2025/2026 & Administrasi akademik & Persyaratan dokumen, ketentuan berpakaian, kesiapan perangkat, dan antisipasi teknis seminar. \\
+
+    Panduan Penelitian Dana ITS Tahun 2026 & Penelitian internal & Skema, persyaratan, luaran, pendanaan, dan pelaksanaan penelitian dana ITS. \\
+
+    Panduan Abmas ITS Tahun 2026 & Pengabdian masyarakat & Skema pendanaan, sasaran, indikator luaran, dan ketentuan pelaksanaan pengabdian masyarakat. \\
+
+    Panduan Penelitian dan Abmas Tahun 2026 & Penelitian dan pengabdian & Arah strategis, luaran penelitian, inovasi, HKI, dan dampak sosial. \\
+
+    Panduan PMKI ITS 2026 & Kolaborasi dan pengabdian & Program pengabdian dan kolaborasi internasional, target IKU, SDGs, dan dampak masyarakat. \\
+
+    Panduan RKI ITS 2026 & Riset kolaborasi internasional & Target publikasi, kerja sama global, indikator kinerja, dan strategi reputasi riset. \\
+
+    Panduan Riset Jatim Melaju 2026 & Riset daerah dan inovasi & Program riset untuk inovasi, kolaborasi, dampak riset, dan pembangunan daerah. \\
+
+    Panduan Penelitian Frontiers Dana HETI & Riset frontiers & Publikasi bereputasi, kolaborasi internasional, SDGs, dan reputasi global ITS. \\
+
+    Panduan FAST-D, Beasiswa Unggulan, dan GES & Beasiswa dan pendidikan doktoral & Program pendidikan doktoral, beasiswa, publikasi, dan kolaborasi internasional. \\
+
+    Panduan Post-Doctoral 2026 & Program post-doctoral & Peningkatan publikasi, mitra internasional, reputasi global, dan riset berdampak. \\
+
+    Panduan Insentif Publikasi Terindeks Dana ITS Tahun 2026 & Insentif publikasi & Ketentuan dukungan dan insentif publikasi ilmiah internasional terindeks. \\
+
+    Panduan Bantuan Biaya APC Dana ITS Tahun 2026 & Bantuan biaya publikasi & Persyaratan dan mekanisme bantuan biaya \textit{Article Processing Charge}. \\
+
+    Panduan Bantuan Biaya APC Dana EQUITY WCU Tahun 2026 & Bantuan publikasi WCU & Bantuan APC untuk publikasi internasional dan peningkatan reputasi ITS. \\
+
+    Panduan Insentif Publikasi Top Tiers Dana EQUITY WCU Tahun 2026 & Insentif publikasi Top Tier & Insentif jurnal Top Tier, peningkatan sitasi, reputasi akademik, dan pencapaian WCU. \\
+\end{longtable}
+}
+
+Dokumen pada Tabel~\ref{tab:dokumen-basis-pengetahuan-bab3} menjadi sumber \textit{retrieval} pada skenario \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG}. Citra dan audio tidak dimasukkan ke indeks FAISS, tetapi digunakan sebagai masukan pada saat inferensi.
+
+\subsection{Ringkasan Data Uji}
+\label{subsec:ringkasan-data-uji}
+
+Ringkasan jumlah data uji ditunjukkan pada Tabel~\ref{tab:ringkasan-data-uji-bab3}. Media yang sama digunakan kembali pada skenario non-\textit{retrieval} dan skenario RAG multimodal agar kemampuan dasar model dapat dibandingkan secara deskriptif dengan kinerja \textit{pipeline} multimodal. IMG01--IMG10 digunakan pada \textit{image-only} dan dipasangkan dengan kueri TI01--TI10 pada \textit{text-image RAG}. AUD01--AUD10 digunakan pada \textit{audio-only} dan dipasangkan dengan kueri TA01--TA10 pada \textit{text-audio RAG}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{3.0cm} p{1.6cm} p{4.2cm} p{4.2cm}}
+    \caption{Ringkasan data uji penelitian}
+    \label{tab:ringkasan-data-uji-bab3} \\
+    \hline
+    \textbf{Kelompok Data} & \textbf{Jumlah} & \textbf{Identitas Data} & \textbf{Penggunaan} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{4}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Kelompok Data} & \textbf{Jumlah} & \textbf{Identitas Data} & \textbf{Penggunaan} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    \textit{Text-Only RAG} & 10 & Q01--Q10 & Dijalankan pada indeks \textit{fixed-size} dan \textit{recursive}. \\
+    \textit{Image-Only} & 10 & IMG01--IMG10 & Pemahaman citra tanpa \textit{retrieval}. \\
+    \textit{Audio-Only} & 10 & AUD01--AUD10 & Pemahaman audio tanpa \textit{retrieval}. \\
+    \textit{Text-Image RAG} & 10 & TI01--TI10 dengan IMG01--IMG10 & Dijalankan pada indeks \textit{fixed-size} dan \textit{recursive}. \\
+    \textit{Text-Audio RAG} & 10 & TA01--TA10 dengan AUD01--AUD10 & Dijalankan pada indeks \textit{fixed-size} dan \textit{recursive}. \\
+\end{longtable}
+}
+
+\subsection{Data Uji Text-Only RAG}
+\label{subsec:data-uji-text-only-bab3}
+
+Data uji \textit{text-only RAG} terdiri atas 10 pertanyaan layanan digital ITS. Daftar pertanyaan ditunjukkan pada Tabel~\ref{tab:data-text-only-bab3}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{1.2cm} p{7.2cm} p{4.6cm}}
+    \caption{Data uji \textit{text-only RAG}}
+    \label{tab:data-text-only-bab3} \\
+    \hline
+    \textbf{ID} & \textbf{Kueri} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{3}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{ID} & \textbf{Kueri} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    Q01 & Apa itu myITS Portal? & Menilai kemampuan menjelaskan definisi layanan utama myITS Portal. \\
+    Q02 & Aplikasi penting apa saja yang dapat diakses melalui myITS Portal? & Menilai kemampuan mengambil daftar layanan yang tersedia pada portal. \\
+    Q03 & Apa format email resmi ITS untuk mahasiswa? & Menilai jawaban spesifik mengenai format akun email mahasiswa. \\
+    Q04 & Untuk apa mahasiswa diminta mengganti password setelah login? & Menilai pemahaman alasan keamanan penggantian password. \\
+    Q05 & Berapa minimal karakter password baru? & Menilai kemampuan mengambil informasi numerik dari dokumen. \\
+    Q06 & Apa contoh password yang benar? & Menilai kemampuan memberikan contoh sesuai ketentuan dokumen. \\
+    Q07 & Apa itu SIAKAD ITS? & Menilai kemampuan menjelaskan layanan akademik SIAKAD. \\
+    Q08 & Apa itu myITS Presensi? & Menilai kemampuan menjelaskan layanan presensi mahasiswa. \\
+    Q09 & Apa aplikasi yang digunakan untuk aktivasi MFA? & Menilai kemampuan mengambil nama aplikasi pendukung keamanan akun. \\
+    Q10 & Mengapa Microsoft Authenticator tidak boleh diuninstall? & Menilai kemampuan menjelaskan kebutuhan penggunaan berkelanjutan aplikasi MFA. \\
+\end{longtable}
+}
+
+\subsection{Data Uji Image-Only}
+\label{subsec:data-uji-image-only-bab3}
+
+Data \textit{image-only} terdiri atas 10 citra aktivitas dan antarmuka layanan digital. Data dikumpulkan secara mandiri oleh peneliti. sebagian besar berupa tangkapan layar aplikasi atau layanan digital, sedangkan satu data merepresentasikan aktivitas pembelajaran. Informasi pribadi yang tidak diperlukan tidak digunakan sebagai target evaluasi. Citra yang sama digunakan kembali pada skenario \textit{text-image RAG}. Daftar citra ditunjukkan pada Tabel~\ref{tab:data-image-only-bab3}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.35}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{1.1cm} p{3.1cm} p{3.0cm} p{5.2cm}}
+    \caption{Data uji \textit{image-only}}
+    \label{tab:data-image-only-bab3} \\
+    \hline
+    \textbf{ID} & \multicolumn{1}{c}{\textbf{Citra}} & \textbf{Input Citra} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{4}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{ID} & \multicolumn{1}{c}{\textbf{Citra}} & \textbf{Input Citra} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    IMG01 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG01_classroom}}} & Aktivitas kelas & Mengenali aktivitas pembelajaran di kelas. \\
+
+    IMG02 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG02_zoom}}} & Zoom Workplace & Mengenali aplikasi rapat daring. \\
+
+    IMG03 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG03_vpn}}} & OpenVPN Connect & Mengenali aplikasi VPN dan elemen antarmukanya. \\
+
+    IMG04 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG04_internet_its}}} & Halaman akses internet ITS & Memahami halaman layanan akses internet kampus. \\
+
+    IMG05 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG05_change_password}}} & Halaman ubah password myITS & Mengenali formulir penggantian password. \\
+
+    IMG06 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG06_myits_dashboard}}} & Dashboard myITS Portal & Mengenali daftar aplikasi pada dashboard. \\
+
+    IMG07 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG07_myits_landing}}} & Halaman awal myITS Portal & Mengenali halaman utama portal. \\
+
+    IMG08 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG08_presensi}}} & Halaman myITS Presensi & Memahami tampilan layanan presensi. \\
+
+    IMG09 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG09_studentconnect}}} & Halaman myITS Student Connect & Memahami informasi SKEM dan portofolio mahasiswa. \\
+
+    IMG10 & \makebox[3.1cm][c]{\raisebox{-0.5\height}{\includegraphics[width=2.8cm]{gambar/bab4/IMG10_outlook}}} & Microsoft Outlook & Mengenali aplikasi email dan elemen kotak masuk. \\
+\end{longtable}
+}
+
+\subsection{Data Uji Audio-Only}
+\label{subsec:data-uji-audio-only-bab3}
+
+Data \textit{audio-only} terdiri atas 10 rekaman singkat mengenai layanan digital ITS. Seluruh audio direkam secara mandiri menggunakan suara peneliti dalam bahasa Indonesia, melibatkan satu penutur, tidak menggunakan \textit{text-to-speech}, dan direkam pada lingkungan yang relatif tenang tanpa penambahan kebisingan latar. Perekaman dilakukan menggunakan mikrofon bawaan telepon pintar. Durasi setiap audio kurang dari tujuh detik sehingga tidak melewati batas maksimum 30 detik yang diterapkan oleh \textit{engine}. Audio yang sama digunakan kembali pada skenario \textit{text-audio RAG}. Daftar audio ditunjukkan pada Tabel~\ref{tab:data-audio-only-bab3}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{1.2cm} p{3.5cm} p{2.0cm} p{6.3cm}}
+    \caption{Data uji \textit{audio-only}}
+    \label{tab:data-audio-only-bab3} \\
+    \hline
+    \textbf{ID} & \textbf{Input Audio} & \textbf{Durasi (s)} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{4}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{ID} & \textbf{Input Audio} & \textbf{Durasi (s)} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    AUD01 & myITS Portal & 5,120 & Memahami fungsi myITS Portal dari audio. \\
+    AUD02 & Zoom ITS & 5,696 & Memahami kegunaan Zoom ITS dari audio. \\
+    AUD03 & VPN ITS & 4,779 & Memahami fungsi VPN ITS dari audio. \\
+    AUD04 & Akses internet ITS & 5,397 & Memahami layanan internet kampus dari audio. \\
+    AUD05 & Ubah password myITS & 4,565 & Memahami fungsi halaman ubah password. \\
+    AUD06 & myITS Presensi & 5,056 & Memahami fungsi layanan presensi. \\
+    AUD07 & Outlook atau email ITS & 5,995 & Memahami fungsi email ITS melalui Outlook. \\
+    AUD08 & myITS Student Connect & 4,992 & Memahami informasi SKEM dan portofolio. \\
+    AUD09 & SIAKAD & 6,251 & Memahami informasi akademik pada SIAKAD. \\
+    AUD10 & Office 365 & 5,909 & Memahami fasilitas Office 365. \\
+\end{longtable}
+}
+
+\subsection{Data Uji Text-Image RAG}
+\label{subsec:data-uji-text-image-bab3}
+
+Setiap data \textit{text-image RAG} terdiri atas query teks dan citra. Pasangan data ditunjukkan pada Tabel~\ref{tab:data-text-image-bab3}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{1.2cm} p{1.5cm} p{6.3cm} p{4.0cm}}
+    \caption{Data uji \textit{text-image RAG}}
+    \label{tab:data-text-image-bab3} \\
+    \hline
+    \textbf{ID} & \textbf{Citra} & \textbf{Kueri} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{4}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{ID} & \textbf{Citra} & \textbf{Kueri} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    TI01 & IMG01 & Berdasarkan gambar kegiatan kelas dan konteks layanan pembelajaran ITS seperti myITS Classroom, aktivitas pembelajaran apa yang terlihat pada gambar? & Mengintegrasikan aktivitas visual dengan konteks layanan pembelajaran. \\
+    TI02 & IMG02 & Berdasarkan gambar dan panduan Zoom ITS, aplikasi apa yang terlihat dan untuk apa digunakan? & Mengaitkan aplikasi visual dengan dokumen Zoom ITS. \\
+    TI03 & IMG03 & Berdasarkan gambar dan panduan VPN ITS, aplikasi apa yang terlihat dan apa fungsinya? & Menghubungkan tampilan aplikasi dengan fungsi VPN ITS. \\
+    TI04 & IMG04 & Berdasarkan gambar dan panduan akses internet ITS, layanan apa yang ditampilkan pada halaman ini? & Mengenali halaman layanan internet dan menjawab berdasarkan dokumen. \\
+    TI05 & IMG05 & Berdasarkan gambar dan panduan myITS Account, apa fungsi halaman Ubah Password? & Menghubungkan tampilan formulir dengan fungsi penggantian password. \\
+    TI06 & IMG06 & Berdasarkan gambar dashboard myITS Portal dan panduan mahasiswa baru ITS, aplikasi utama apa saja yang dapat diakses mahasiswa melalui portal tersebut? & Mengambil daftar aplikasi dari visual dan dokumen. \\
+    TI07 & IMG07 & Berdasarkan gambar dan panduan myITS Portal, apa fungsi utama myITS Portal bagi mahasiswa ITS? & Menjelaskan fungsi portal dengan dukungan citra halaman awal. \\
+    TI08 & IMG08 & Berdasarkan gambar dan panduan myITS Presensi, apa fungsi myITS Presensi? & Menghubungkan tampilan presensi dengan fungsi layanan. \\
+    TI09 & IMG09 & Berdasarkan gambar myITS Student Connect dan konteks layanan kemahasiswaan ITS, informasi SKEM dan portofolio apa yang ditampilkan pada halaman tersebut? & Memahami informasi visual rinci pada layanan kemahasiswaan. \\
+    TI10 & IMG10 & Berdasarkan gambar Outlook dan panduan email ITS, aplikasi email apa yang terlihat dan apa fungsi email ITS? & Mengenali aplikasi email dan fungsi email ITS berdasarkan dokumen. \\
+\end{longtable}
+}
+
+\subsection{Data Uji Text-Audio RAG}
+\label{subsec:data-uji-text-audio-bab3}
+
+Setiap data \textit{text-audio RAG} terdiri atas query teks dan audio. Pasangan data ditunjukkan pada Tabel~\ref{tab:data-text-audio-bab3}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{1.2cm} p{1.5cm} p{6.3cm} p{4.0cm}}
+    \caption{Data uji \textit{text-audio RAG}}
+    \label{tab:data-text-audio-bab3} \\
+    \hline
+    \textbf{ID} & \textbf{Audio} & \textbf{Kueri} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{4}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{ID} & \textbf{Audio} & \textbf{Kueri} & \textbf{Tujuan Pengujian} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    TA01 & AUD01 & Berdasarkan audio, apa fungsi myITS Portal? & Memanfaatkan konteks audio tentang myITS Portal. \\
+    TA02 & AUD02 & Berdasarkan audio, apa kegunaan Zoom ITS? & Memanfaatkan konteks audio tentang Zoom ITS. \\
+    TA03 & AUD03 & Berdasarkan audio, apa fungsi VPN ITS? & Memanfaatkan konteks audio tentang VPN ITS. \\
+    TA04 & AUD04 & Berdasarkan audio, layanan internet kampus apa yang dapat digunakan mahasiswa ITS? & Memanfaatkan konteks audio tentang akses internet ITS. \\
+    TA05 & AUD05 & Berdasarkan audio, apa fungsi halaman ubah password myITS? & Memanfaatkan konteks audio tentang penggantian password. \\
+    TA06 & AUD06 & Berdasarkan audio, apa fungsi myITS Presensi? & Memanfaatkan konteks audio tentang presensi. \\
+    TA07 & AUD07 & Berdasarkan audio, apa fungsi email ITS melalui Microsoft Outlook? & Memanfaatkan konteks audio tentang email ITS. \\
+    TA08 & AUD08 & Berdasarkan audio, informasi apa yang tersedia pada myITS Student Connect? & Memanfaatkan konteks audio tentang layanan kemahasiswaan. \\
+    TA09 & AUD09 & Berdasarkan audio, informasi apa yang tersedia pada SIAKAD? & Memanfaatkan konteks audio tentang informasi akademik. \\
+    TA10 & AUD10 & Berdasarkan audio, fasilitas apa yang disediakan Office 365? & Memanfaatkan konteks audio tentang Office 365. \\
+\end{longtable}
+}
+
+
+\subsection{\textit{Ground Truth}}
+\label{subsec:ground-truth-bab3}
+
+Setiap data pada lima kelompok pengujian dilengkapi dengan \textit{ground truth}. \textit{Ground truth} berfungsi sebagai referensi jawaban untuk menilai kesesuaian keluaran sistem. Referensi tidak disusun sebagai jawaban panjang, tetapi sebagai jawaban target yang ringkas, faktual, dan sesuai dengan informasi yang tersedia pada dokumen, citra, atau audio.
+
+Penyusunan \textit{ground truth} dilakukan melalui beberapa tahap. Tahap pertama adalah mengidentifikasi sumber informasi utama yang relevan dengan setiap data uji. Pada \textit{text-only RAG}, sumber utama berasal dari dokumen basis pengetahuan. Pada \textit{image-only}, sumber utama berasal dari elemen visual yang tampak pada citra. Pada \textit{audio-only}, sumber utama berasal dari isi ucapan pada audio. Pada \textit{text-image RAG} dan \textit{text-audio RAG}, sumber utama berasal dari gabungan pertanyaan, media, dan dokumen pendukung. Tahap kedua adalah menyusun jawaban referensi awal berdasarkan sumber tersebut. Tahap ketiga adalah memeriksa kembali jawaban referensi terhadap dokumen, citra, atau audio agar tidak memuat informasi di luar data uji. Tahap terakhir adalah merapikan referensi menjadi kalimat evaluasi yang konsisten.
+
+Pada \textit{text-only RAG}, sebagian pertanyaan memiliki beberapa referensi yang berbeda dalam susunan kata tetapi ekuivalen secara faktual. Skenario ini digunakan sebagai baseline tekstual berbasis dokumen sehingga beberapa formulasi referensi disediakan untuk mengurangi penalti metrik leksikal akibat variasi redaksi yang tidak mengubah makna. BLEU-1 dan ROUGE-L F1 dihitung terhadap seluruh referensi yang tersedia, kemudian nilai tertinggi digunakan sebagai skor data tersebut.
+
+Pada skenario \textit{text-image RAG} dan \textit{text-audio RAG}, setiap pasangan media dan pertanyaan menggunakan satu referensi kanonik yang merangkum keluaran yang diharapkan. Referensi kanonik dipilih karena setiap data multimodal telah memiliki pasangan citra atau audio yang spesifik. Oleh karena itu, perbandingan utama skor leksikal dilakukan dalam skenario yang sama, yaitu antara konfigurasi representasi numerik atau konfigurasi \textit{chunking}. Perbandingan absolut antarskenario dibaca secara deskriptif karena jumlah referensi \textit{text-only RAG} berbeda dari skenario multimodal.
+
+Contoh bentuk \textit{ground truth} yang digunakan pada setiap kelompok data ditunjukkan pada Tabel~\ref{tab:contoh-ground-truth-bab3}. Referensi lengkap disimpan bersama dataset evaluasi dan digunakan secara identik pada seluruh konfigurasi FP32, FP16, dan 4-bit NF4.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{3.0cm} p{2.0cm} p{8.0cm}}
+    \caption{Contoh \textit{ground truth} pada data uji}
+    \label{tab:contoh-ground-truth-bab3} \\
+    \hline
+    \textbf{Kelompok Data} & \textbf{ID} & \textbf{Contoh \textit{Ground Truth}} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{3}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Kelompok Data} & \textbf{ID} & \textbf{Contoh \textit{Ground Truth}} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    \textit{Text-Only RAG} & Q01 & myITS Portal adalah portal \textit{single sign-on} yang digunakan mahasiswa untuk mengakses berbagai layanan digital ITS. \\
+    \textit{Image-Only} & IMG02 & Citra menunjukkan aplikasi Zoom Workplace yang digunakan untuk rapat atau pertemuan daring. \\
+    \textit{Audio-Only} & AUD01 & Audio menjelaskan bahwa myITS Portal digunakan sebagai portal \textit{single sign-on} untuk mengakses berbagai layanan ITS. \\
+    \textit{Text-Image RAG} & TI02 & Aplikasi yang terlihat adalah Zoom Workplace atau Zoom ITS, yang digunakan untuk pertemuan daring atau rapat online. \\
+    \textit{Text-Audio RAG} & TA01 & myITS Portal digunakan sebagai portal \textit{single sign-on} untuk mengakses berbagai layanan ITS. \\
+\end{longtable}
+}
+
+Pertanyaan, citra, audio, dan \textit{ground truth} dipertahankan identik pada FP32, FP16, dan 4-bit NF4. Dengan demikian, perubahan konfigurasi representasi numerik tidak mengubah target evaluasi.
+
+\section{\textit{Preprocessing} Data}
+\label{sec:preprocessing-data-bab3}
+
+\textit{Preprocessing} dilakukan sesuai karakteristik setiap modalitas untuk menghasilkan masukan yang konsisten dengan kebutuhan model. Tahap ini dibedakan dari penyaringan hasil \textit{chunking}. \textit{Preprocessing} membersihkan data mentah, sedangkan validasi panjang, jumlah kata, dan \textit{noise} dilakukan setelah \textit{chunk} terbentuk.
+
+Waktu pelaksanaan \textit{preprocessing} berbeda untuk setiap jenis data. \textit{Preprocessing} dokumen dilakukan sebelum pembangunan indeks pengetahuan karena hasilnya digunakan sebagai bahan \textit{chunking} dan \textit{embedding}. \textit{Preprocessing} citra dan audio dilakukan pada saat inferensi atau evaluasi karena kedua media tersebut tidak disimpan ke indeks FAISS. Dengan demikian, dokumen diproses pada tahap persiapan basis pengetahuan, sedangkan citra dan audio diproses ketika \textit{pipeline} menerima masukan multimodal.
+
+\subsection{\textit{Preprocessing} Dokumen}
+\label{subsec:preprocessing-dokumen}
+
+Dokumen berformat PDF, TXT, dan MD dibaca menggunakan \textit{loader} sesuai jenis berkas. Untuk PDF, teks diekstraksi per halaman menggunakan pustaka pembaca PDF, kemudian seluruh halaman digabungkan. Normalisasi mencakup penyamaan karakter baris baru, penghapusan karakter tidak terlihat yang umum, penggabungan kata yang terpotong akibat pemenggalan baris, perbaikan spasi, pemisahan token yang menempel akibat ekstraksi PDF, dan normalisasi URL.
+
+Hasil tahap ini berupa teks bersih yang masih mempertahankan urutan isi dokumen. Aturan minimum 120 karakter, minimum 20 kata, dan penyaringan pola \textit{noise} tidak diterapkan pada dokumen mentah, tetapi pada hasil \textit{chunking} sebagaimana dijelaskan pada Subbab~\ref{sec:pembangunan-indeks}.
+
+Rincian proses \textit{preprocessing} dokumen ditunjukkan pada Pseudocode~\ref{lst:preprocessing-dokumen-bab3}.
+
+\begin{lstlisting}[
+caption={Pseudocode preprocessing dokumen},
+label={lst:preprocessing-dokumen-bab3}
+]
+Input : dokumen d dalam format PDF, TXT, atau MD
+Output: teks bersih t
+
+Jika d adalah PDF:
+    baca teks setiap halaman menggunakan pembaca PDF
+    gabungkan teks seluruh halaman
+Jika d adalah TXT atau MD:
+    baca isi berkas sebagai teks
+
+samakan karakter baris baru
+hapus karakter tidak terlihat umum
+hapus pemenggalan kata akibat hyphen dan baris baru
+gabungkan baris tunggal menjadi spasi
+rapikan paragraf dan spasi berlebih
+perbaiki token yang pecah atau menempel
+normalisasi URL
+kembalikan teks bersih t
+\end{lstlisting}
+
+\subsection{\textit{Preprocessing} Citra}
+\label{subsec:preprocessing-citra-bab3}
+
+Citra divalidasi berdasarkan format yang didukung, yaitu PNG, JPG, JPEG, WEBP, dan BMP. Citra selanjutnya diproses oleh \textit{processor} Qwen2-VL dengan pembatasan jumlah piksel untuk menjaga keterbacaan teks pada tangkapan layar sekaligus mengendalikan kebutuhan memori GPU. Citra tidak diubah menjadi \textit{embedding} dan tidak dimasukkan ke indeks pengetahuan.
+
+\subsection{\textit{Preprocessing} Audio}
+\label{subsec:preprocessing-audio-bab3}
+
+Audio divalidasi berdasarkan format WAV, MP3, M4A, FLAC, OGG, dan AAC. Berkas dimuat sebagai sinyal mono dan di-\textit{resampling} menuju \textit{sampling rate} yang dibutuhkan oleh \textit{processor} Qwen2-Audio. Durasi audio dibatasi maksimal 30 detik. Audio yang melebihi batas tersebut dipotong untuk menjaga konsistensi masukan dan mengendalikan kebutuhan komputasi.
+
+\section{Pembangunan Indeks Pengetahuan}
+\label{sec:pembangunan-indeks}
+
+Pembangunan indeks pengetahuan dilakukan setelah \textit{preprocessing} dokumen. \textit{Structure-aware fixed-size chunking with overlap} dengan ukuran maksimum 1000 karakter dan \textit{overlap} 200 karakter digunakan sebagai konfigurasi utama sistem. \textit{Recursive chunking} dengan ukuran maksimum 512 karakter dan \textit{overlap} 128 karakter digunakan sebagai konfigurasi pembanding yang merepresentasikan pemotongan lebih granular dengan separator hierarkis. Kedua konfigurasi \textit{chunking} diimplementasikan menggunakan fungsi kustom Python dan tidak menggunakan pustaka pemotongan dokumen eksternal seperti \textit{text splitter} siap pakai.
+
+Pemilihan konfigurasi pembanding tidak dimaksudkan untuk menyatakan bahwa \textit{recursive chunking} merupakan konfigurasi terbaik secara universal. Literatur menunjukkan bahwa \textit{recursive chunking} merupakan salah satu strategi yang umum digunakan sebagai pembanding dalam sistem RAG, sementara keuntungan strategi pemotongan yang lebih kompleks tidak selalu konsisten pada seluruh dataset dan tugas \cite{dong-etal-2024-mc,qu-etal-2025-semantic}. Oleh karena itu, efektivitas kedua konfigurasi diuji secara empiris pada dokumen, model \textit{embedding}, mekanisme \textit{retrieval}, dan nilai Top-$k$ yang sama.
+
+Perbandingan pada penelitian ini disebut perbandingan konfigurasi \textit{chunking}, bukan pengaruh algoritma pemotongan secara terisolasi. Selain strategi pemisahan, ukuran maksimum dan \textit{overlap} juga berbeda. Hasil pengujian dengan demikian merepresentasikan pengaruh gabungan dari strategi pemisahan, granularitas, \textit{overlap}, jumlah \textit{chunk}, dan distribusi informasi dalam indeks.
+
+\subsection{Konfigurasi Utama: \textit{Structure-Aware Fixed-Size Chunking}}
+\label{subsec:implementasi-fixed-size}
+
+Konfigurasi utama mempertahankan batas paragraf apabila memungkinkan. Dokumen terlebih dahulu dipisahkan menjadi paragraf, kemudian paragraf digabungkan selama panjang gabungan tidak melebihi 1000 karakter. Paragraf yang lebih panjang dari batas tersebut dipotong menggunakan jendela bergeser. Bagian akhir \textit{chunk} sebelumnya sepanjang 200 karakter digunakan sebagai \textit{overlap} untuk menjaga kesinambungan informasi di sekitar batas pemotongan.
+
+Setelah \textit{chunk} terbentuk, sistem menerapkan panjang minimum 120 karakter dan minimum 20 kata. Hasil yang memenuhi pola daftar isi, templat kosong, deretan titik, kumpulan kata kunci SDG, atau daftar padat tertentu ditandai sebagai \textit{noise} dan tidak dimasukkan ke indeks. Setiap \textit{chunk} yang dipertahankan disimpan bersama nama dokumen, lokasi sumber, nomor \textit{chunk}, jumlah karakter, jumlah kata, dan isi teks.
+
+Rincian konfigurasi utama ditunjukkan pada Pseudocode~\ref{lst:fixed-size-chunking-bab3}.
+
+\begin{lstlisting}[
+caption={Pseudocode structure-aware fixed-size chunking},
+label={lst:fixed-size-chunking-bab3}
+]
+Input : teks t, chunk_size = 1000, overlap = 200,
+        min_length = 120
+Output: daftar chunk C
+
+pisahkan t menjadi daftar paragraf
+C <- daftar chunk kosong
+current <- teks kosong
+
+Untuk setiap paragraf p:
+    rapikan spasi pada p
+
+    Jika panjang p > chunk_size:
+        Jika current tidak kosong:
+            tambahkan current ke C
+            kosongkan current
+
+        potong p menggunakan sliding window
+        dengan langkah chunk_size - overlap
+        tambahkan potongan yang memenuhi min_length ke C
+        lanjut ke paragraf berikutnya
+
+    candidate <- gabungkan current dan p
+
+    Jika panjang candidate <= chunk_size:
+        current <- candidate
+    Jika tidak:
+        tambahkan current ke C
+        ambil overlap terakhir dari chunk sebelumnya
+        current <- gabungkan overlap dan p
+
+Jika current tidak kosong:
+    tambahkan current ke C
+
+bersihkan setiap chunk
+hapus chunk dengan panjang kurang dari min_length
+hapus chunk dengan jumlah kata kurang dari 20
+kembalikan C
+\end{lstlisting}
+
+\subsection{Konfigurasi Pembanding: \textit{Recursive Chunking}}
+\label{subsec:implementasi-recursive}
+
+Konfigurasi pembanding menggunakan ukuran maksimum 512 karakter, \textit{overlap} 128 karakter, dan panjang minimum 120 karakter. Teks dipisahkan menggunakan separator bertingkat, yaitu paragraf, baris baru, kalimat, titik koma, koma, spasi, dan karakter. Apabila hasil pemisahan masih melebihi ukuran maksimum, proses dilanjutkan menggunakan separator berikutnya.
+
+Potongan yang terbentuk digabungkan kembali hingga mendekati batas 512 karakter. Bagian akhir \textit{chunk} sebelumnya digunakan sebagai \textit{overlap}. Kriteria minimum 120 karakter, minimum 20 kata, dan penyaringan \textit{noise} dibuat sama dengan konfigurasi utama agar perbedaan hasil tidak berasal dari kriteria validasi yang berbeda. Indeks ini hanya digunakan pada skenario pembanding \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG}.
+
+Rincian konfigurasi pembanding ditunjukkan pada Pseudocode~\ref{lst:recursive-chunking-bab3}.
+
+\begin{lstlisting}[
+caption={Pseudocode recursive chunking},
+label={lst:recursive-chunking-bab3}
+]
+Input : teks t, chunk_size = 512, overlap = 128,
+        daftar separator S, min_length = 120
+Output: daftar chunk C
+
+normalisasi teks t
+
+Fungsi split_recursive(teks x, separator S):
+    Jika panjang x <= chunk_size:
+        kembalikan x sebagai satu potongan
+
+    Jika S kosong:
+        potong x per chunk_size karakter
+        kembalikan hasil potongan
+
+    ambil separator pertama s dari S
+    pisahkan x menggunakan s
+
+    Jika s tidak ditemukan:
+        panggil split_recursive(x, sisa separator)
+
+    Untuk setiap bagian hasil pemisahan:
+        gabungkan bagian selama panjangnya <= chunk_size
+        Jika bagian masih terlalu panjang:
+            panggil split_recursive(bagian, sisa separator)
+
+splits <- split_recursive(t, S)
+C <- gabungkan splits dengan overlap antar chunk
+bersihkan setiap chunk
+hapus chunk dengan panjang kurang dari min_length
+hapus chunk dengan jumlah kata kurang dari 20
+kembalikan C
+\end{lstlisting}
+
+\subsection{Statistik Hasil \textit{Chunking}}
+\label{subsec:statistik-hasil-chunking}
+
+Statistik metadata setelah proses penyaringan ditunjukkan pada Tabel~\ref{tab:statistik-chunking-bab3}. Kedua indeks dibangun dari 15 dokumen yang sama. Konfigurasi \textit{recursive} menghasilkan jumlah \textit{chunk} lebih besar dan panjang rata-rata lebih pendek daripada konfigurasi utama.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{4.9cm} p{4.0cm} p{4.0cm}}
+    \caption{Statistik hasil konfigurasi \textit{chunking} setelah penyaringan}
+    \label{tab:statistik-chunking-bab3} \\
+    \hline
+    \textbf{Statistik} & \textbf{\textit{Fixed-Size} 1000/200} & \textbf{\textit{Recursive} 512/128} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{3}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Statistik} & \textbf{\textit{Fixed-Size} 1000/200} & \textbf{\textit{Recursive} 512/128} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    Jumlah dokumen & 15 & 15 \\
+    Jumlah \textit{chunk} & 609 & 1.859 \\
+    Rata-rata karakter per \textit{chunk} & 990,24 & 399,46 \\
+    Median karakter per \textit{chunk} & 1.000 & 485 \\
+    Rentang karakter & 208--1.000 & 129--512 \\
+    Rata-rata kata per \textit{chunk} & 131,50 & 53,48 \\
+    Median kata per \textit{chunk} & 132 & 61 \\
+    Rentang kata & 27--188 & 20--103 \\
+\end{longtable}
+}
+
+Perbedaan statistik tersebut menjadi bagian dari interpretasi hasil. Konfigurasi \textit{recursive} tidak hanya menggunakan mekanisme pemisahan yang berbeda, tetapi juga menghasilkan granularitas dan jumlah kandidat indeks yang berbeda.
+
+\subsection{\textit{Embedding} dan Normalisasi Vektor}
+\label{subsec:embedding-normalisasi}
+
+Setiap \textit{chunk} diubah menjadi \textit{embedding} menggunakan all-MiniLM-L6-v2. Model menghasilkan vektor berdimensi 384. \textit{Embedding} dokumen dan kueri dinormalisasi menggunakan norma $L_2$ sebagaimana ditunjukkan pada Persamaan~\ref{eq:normalisasi-embedding-bab3}.
+
+\begin{equation}
+\label{eq:normalisasi-embedding-bab3}
+\hat{\mathbf{e}}=
+\frac{\mathbf{e}}
+{\|\mathbf{e}\|_2}
+\end{equation}
+
+Vektor disimpan dalam tipe data \texttt{float32} sebelum dimasukkan ke FAISS. Setelah normalisasi, \textit{inner product} antara dua vektor ekuivalen dengan \textit{cosine similarity}.
+
+\subsection{FAISS dan Metadata}
+\label{subsec:faiss-metadata}
+
+Indeks menggunakan \texttt{IndexFlatIP} yang melakukan pencarian \textit{exact inner product} terhadap seluruh vektor. Hasil kedua konfigurasi \textit{chunking} disimpan pada indeks dan metadata yang terpisah. Metadata memuat identitas dokumen sumber, nomor \textit{chunk}, jumlah karakter, jumlah kata, dan teks. Pemisahan tersebut memungkinkan konfigurasi indeks dipilih sesuai skenario tanpa membangun ulang dokumen pada setiap inferensi.
+
+Proses pembangunan indeks dirumuskan pada Persamaan~\ref{eq:pembangunan-indeks-bab3}.
+
+\begin{equation}
+\label{eq:pembangunan-indeks-bab3}
+I_m =
+\operatorname{IndexFlatIP}
+\left(
+\operatorname{Normalize}
+\left(
+\operatorname{Embed}
+\left(
+\operatorname{Chunk}_m
+\left(
+\operatorname{Preprocess}(D)
+\right)
+\right)
+\right)
+\right)
+\end{equation}
+
+Pada Persamaan~\ref{eq:pembangunan-indeks-bab3}, $D$ merupakan kumpulan dokumen dan $m$ merupakan konfigurasi \textit{chunking}. Rincian implementasi ditunjukkan pada Pseudocode~\ref{lst:pembangunan-indeks-bab3}.
+
+\begin{lstlisting}[
+caption={Pseudocode pembangunan indeks pengetahuan},
+label={lst:pembangunan-indeks-bab3}
+]
+Input : kumpulan dokumen D dan konfigurasi chunking m
+Output: indeks FAISS I dan metadata M
+
+C <- daftar chunk kosong
+M <- daftar metadata kosong
+
+Untuk setiap dokumen d pada D:
+    t <- preprocessing dokumen d
+    C_d <- bentuk chunk dari t menggunakan konfigurasi m
+
+    Untuk setiap chunk c pada C_d:
+        Jika c memenuhi batas panjang, jumlah kata, dan filter noise:
+            tambahkan c ke C
+            tambahkan metadata c ke M
+
+E <- embedding seluruh chunk pada C
+E <- normalisasi L2 setiap vektor pada E
+I <- bangun FAISS IndexFlatIP menggunakan E
+simpan I dan M pada direktori konfigurasi m
+kembalikan I dan M
+\end{lstlisting}
+
+\section{Perancangan Sistem}
+\label{sec:perancangan-sistem}
+
+Sistem dirancang menggunakan arsitektur \textit{client--server}. Pengguna mengirimkan pertanyaan teks serta berkas citra atau audio melalui antarmuka aplikasi. Permintaan diteruskan ke \textit{backend} FastAPI yang menangani validasi masukan, pemilihan \textit{pipeline}, pemrosesan modalitas, \textit{retrieval}, penyusunan \textit{prompt}, pemanggilan model, dan pengembalian jawaban beserta informasi sumber.
+
+Sistem ditempatkan sebagai sistem \textit{question answering} domain tertutup. Basis pengetahuan, perluasan kueri, dan mekanisme pemeringkatan ulang diarahkan pada istilah layanan dan dokumen ITS. Selain melayani pertanyaan, \textit{backend} menyediakan manajemen dokumen untuk menampilkan, mengunggah, dan menghapus dokumen. Perubahan dokumen diikuti pembangunan ulang indeks utama beserta metadata.
+
+\subsection{Arsitektur Sistem}
+\label{subsec:arsitektur-sistem}
+
+Arsitektur sistem terdiri atas pengguna, antarmuka pengguna, \textit{backend} FastAPI, validasi masukan, \textit{router pipeline}, model multimodal, model \textit{embedding}, \textit{retriever}, indeks FAISS, metadata dokumen, Qwen2.5, dan manajemen dokumen. Hubungan antarkomponen ditunjukkan pada Gambar~\ref{fig:arsitektur-sistem}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\linewidth]{gambar/arsitektur_sistem.png}
+    \caption{Arsitektur sistem \textit{question answering} multimodal}
+    \label{fig:arsitektur-sistem}
+\end{figure}
+
+Permintaan diterima oleh FastAPI dan diperiksa berdasarkan keberadaan pertanyaan, mode yang dipilih, serta format berkas media. Masukan yang valid diarahkan menuju \textit{text-only RAG}, \textit{text-image RAG}, atau \textit{text-audio RAG}. \textit{Image-only} dan \textit{audio-only} tidak ditampilkan pada arsitektur aplikasi karena hanya digunakan sebagai skenario pengujian.
+
+Pada \textit{text-only RAG}, pertanyaan digunakan sebagai kueri awal. Pada \textit{text-image RAG}, Qwen2-VL-2B-Instruct mengekstraksi bukti visual dari citra. Pada \textit{text-audio RAG}, Qwen2-Audio-7B-Instruct menghasilkan transkripsi atau konteks tekstual. Hasil pemrosesan media digabungkan dengan pertanyaan untuk membentuk \textit{enriched query}.
+
+Kueri diubah menjadi vektor menggunakan all-MiniLM-L6-v2 dan dinormalisasi menggunakan norma $L_2$. \textit{Retriever} menggunakan vektor tersebut untuk mencari konteks pada indeks FAISS. Identitas hasil pencarian dipasangkan dengan metadata agar sistem memperoleh isi \textit{chunk} dan informasi sumber. Pertanyaan, informasi media, dan konteks \textit{retrieval} kemudian disusun pada tahap \textit{prompt assembly}. Qwen2.5-1.5B-Instruct menghasilkan jawaban akhir yang dikembalikan ke antarmuka pengguna.
+
+Modul manajemen dokumen berada pada \textit{backend}. Ketika dokumen ditambah atau dihapus, sistem membangun ulang indeks FAISS utama berbasis \textit{fixed-size} dan metadata terkait. Indeks \textit{recursive} dipertahankan sebagai indeks pembanding eksperimen dan tidak menjadi indeks operasional utama aplikasi.
+
+\subsection{Mekanisme \textit{Retrieval} dan \textit{Reranking} Berbasis Domain}
+\label{subsec:mekanisme-retrieval}
+
+Mekanisme \textit{retrieval} menerapkan perluasan kueri dan \textit{heuristic reranking} berbasis domain. Sebelum pembentukan \textit{embedding}, kueri diperluas menggunakan istilah layanan, maksud pertanyaan, dan kata kunci yang berkaitan dengan domain ITS. FAISS mengambil kandidat awal sebanyak maksimum delapan kali Top-$k$. Untuk Top-$k=5$, jumlah kandidat awal paling banyak 40 atau dibatasi oleh jumlah vektor dalam indeks.
+
+Setiap kandidat dinilai kembali menggunakan skor \textit{inner product}, kecocokan leksikal, penguatan kata kunci, dan penalti domain. Skor gabungan kandidat ke-$i$ dirumuskan pada Persamaan~\ref{eq:skor-retrieval-gabungan-bab3}.
+
+\begin{equation}
+\label{eq:skor-retrieval-gabungan-bab3}
+s_i =
+s_{\mathrm{IP},i}
++
+b_{\mathrm{keyword},i}
++
+0{,}15\,s_{\mathrm{lexical},i}
+-
+p_{\mathrm{domain},i}
+\end{equation}
+
+Pada Persamaan~\ref{eq:skor-retrieval-gabungan-bab3}, $s_{\mathrm{IP},i}$ merupakan skor \textit{inner product} dari FAISS, $b_{\mathrm{keyword},i}$ merupakan penguatan kata kunci, $s_{\mathrm{lexical},i}$ merupakan kecocokan token, dan $p_{\mathrm{domain},i}$ merupakan penalti untuk kandidat yang tidak sesuai dengan domain pertanyaan. Kandidat diurutkan berdasarkan $s_i$, kemudian lima konteks dengan skor tertinggi dipilih.
+
+Ambang relevansi $\tau=0{,}38$ diterapkan terhadap skor gabungan hasil \textit{reranking}, bukan terhadap \textit{cosine similarity} atau \textit{inner product} murni. Jika skor terbaik berada di bawah ambang, sistem mengembalikan respons bahwa informasi belum ditemukan secara meyakinkan. Seluruh aturan perluasan kueri, penguatan kata kunci, penalti domain, dan ambang relevansi dipertahankan sama pada FP32, FP16, 4-bit NF4, serta kedua konfigurasi \textit{chunking}. Oleh karena mekanisme tersebut dikembangkan untuk domain ITS, hasil penelitian tidak dimaksudkan sebagai ukuran generalisasi pada pertanyaan di luar domain tersebut.
+
+\subsection{\textit{Backend} dan \textit{Endpoint} API}
+\label{subsec:backend-api}
+
+\textit{Backend} dibangun menggunakan FastAPI. \textit{Endpoint} utama \texttt{/api/ask} menerima mode, pertanyaan, dan berkas media apabila diperlukan. Mode aplikasi terdiri atas \texttt{text}, \texttt{text-image}, dan \texttt{text-audio}. \textit{Backend} juga menyediakan \textit{endpoint} pemeriksaan kesehatan, daftar dokumen, unggah dokumen, hapus dokumen, dan pembangunan ulang indeks.
+
+Ketika dokumen ditambah atau dihapus, indeks \textit{fixed-size} dibangun ulang agar isi indeks dan metadata tetap sesuai dengan dokumen yang tersedia. Indeks \textit{recursive} tidak menggantikan indeks aplikasi dan hanya digunakan saat skenario pembanding dijalankan.
+
+\subsection{Manajemen Model dan Memori GPU}
+\label{subsec:manajemen-model}
+
+Model dimuat sesuai \textit{pipeline} agar seluruh model besar tidak berada di memori GPU secara bersamaan. Pada \textit{text-image RAG}, model visual digunakan untuk mengekstraksi bukti visual sebelum model teks menghasilkan jawaban akhir. Pada \textit{text-audio RAG}, model audio digunakan untuk menghasilkan transkripsi atau konteks tekstual, kemudian dilepas sebelum Qwen2.5 dimuat.
+
+Pelepasan model dilakukan melalui penghapusan objek model, \textit{garbage collection}, pengosongan \textit{cache} CUDA, dan sinkronisasi apabila diperlukan. \textit{Backend} juga menggunakan \textit{asynchronous lock} agar operasi GPU berat tidak dijalankan secara bersamaan. Pada penggunaan aplikasi, proses muat dan lepas model dapat terjadi kembali pada permintaan berikutnya sehingga waktu operasional dapat mencakup \textit{startup latency}. Eksperimen menggunakan \textit{warm-up} dan strategi eksekusi yang dijelaskan pada Subbab~\ref{subsec:pengukuran-latency} agar pengukuran utama tidak didominasi pemuatan awal.
+
+Konfigurasi operasional aplikasi menggunakan mode campuran, yaitu model teks FP32, model visual FP32, dan model audio 4-bit NF4. Konfigurasi operasional tersebut tidak digunakan sebagai dasar perbandingan Bab IV. seluruh eksperimen terkontrol menggunakan konfigurasi yang seragam pada model-model dalam satu \textit{pipeline}.
+
+\section{Implementasi \textit{Pipeline} Sistem dan Pengujian}
+\label{sec:implementasi-pipeline}
+
+Implementasi dibedakan menjadi \textit{pipeline} utama aplikasi dan \textit{pipeline} khusus pengujian. Aplikasi menyediakan \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG}. Ketiganya menggunakan \textit{retrieval} dengan Top-$k=5$ dan Qwen2.5-1.5B-Instruct sebagai model pembentuk jawaban akhir. \textit{Image-only} dan \textit{audio-only} digunakan khusus untuk mengisolasi kemampuan dasar Qwen2-VL dan Qwen2-Audio tanpa FAISS dan tanpa Qwen2.5.
+
+Dalam perbandingan konfigurasi representasi numerik, dokumen, indeks, mekanisme \textit{retrieval}, Top-$k$, ambang relevansi, pertanyaan, media, dan \textit{ground truth} dipertahankan sama. Indeks $I$ pada persamaan dan pseudocode mengacu pada indeks \textit{fixed-size} atau \textit{recursive} sesuai skenario.
+
+\subsection{\textit{Text-Only RAG}}
+\label{subsec:pipeline-text-only}
+
+\textit{Pipeline text-only RAG} menerima pertanyaan tanpa media tambahan. Pertanyaan digunakan untuk melakukan \textit{retrieval}, kemudian lima konteks dengan skor tertinggi dipertahankan apabila skor terbaik memenuhi ambang relevansi. Pertanyaan dan konteks disusun menjadi \textit{prompt} untuk Qwen2.5-1.5B-Instruct. Keluaran dibersihkan dan diperiksa. keluaran yang tidak memenuhi pemeriksaan dapat digenerasi ulang atau diganti dengan jawaban ekstraktif dari konteks.
+
+\begin{equation}
+\label{eq:topk-text-only-bab3}
+C_5 =
+\operatorname{TopK}_{5}
+\left(
+\left\{
+s_i(q,I)
+\right\}_{i=1}^{N}
+\right)
+\end{equation}
+
+\begin{equation}
+\label{eq:gating-text-only-bab3}
+g(q)=
+\begin{cases}
+1, & \mathrm{score}(C_1)\geq \tau, \\
+0, & \mathrm{score}(C_1)<\tau.
+\end{cases}
+\end{equation}
+
+Pada Persamaan~\ref{eq:topk-text-only-bab3}, $q$ merupakan pertanyaan, $I$ merupakan indeks aktif, dan $C_5$ merupakan lima konteks dengan skor gabungan tertinggi. Persamaan~\ref{eq:gating-text-only-bab3} menunjukkan pemeriksaan ambang relevansi. Rincian implementasi ditunjukkan pada Pseudocode~\ref{lst:text-only-rag-bab3}.
+
+\begin{lstlisting}[
+caption={Pseudocode pipeline text-only RAG},
+label={lst:text-only-rag-bab3}
+]
+Input : pertanyaan q, indeks I, Top-k = 5, ambang tau
+Output: jawaban a dan konteks C
+
+C <- retrieve(q, I, 5)
+
+Jika C kosong atau score(C[1]) < tau:
+    kembalikan respons informasi tidak ditemukan
+
+P <- susun prompt dari q dan C
+a <- hasil generasi Qwen2.5 menggunakan P
+a <- bersihkan keluaran a
+
+Jika a terdeteksi tidak layak:
+    a <- generasi ulang menggunakan prompt lebih ketat
+
+Jika a masih tidak layak:
+    a <- bentuk jawaban ekstraktif dari C
+
+kembalikan a dan C
+\end{lstlisting}
+
+\subsection{\textit{Text-Image RAG}}
+\label{subsec:pipeline-text-image}
+
+\textit{Pipeline text-image RAG} menerima pertanyaan dan citra. Qwen2-VL-2B-Instruct terlebih dahulu mengekstraksi bukti visual, termasuk objek, nama aplikasi, elemen antarmuka, dan teks yang terlihat. Bukti visual digabungkan dengan pertanyaan untuk membentuk \textit{enriched query}. Kueri tersebut digunakan untuk mengambil konteks dokumen, kemudian Qwen2.5 menghasilkan jawaban akhir dari pertanyaan, bukti visual, dan konteks yang relevan.
+
+\begin{equation}
+\label{eq:query-text-image-bab3}
+q_{vi} =
+\operatorname{Concat}
+\left(
+q,e_v
+\right),
+\qquad
+C_5 =
+\operatorname{TopK}_{5}
+\left(
+\left\{
+s_i(q_{vi},I)
+\right\}_{i=1}^{N}
+\right)
+\end{equation}
+
+Pada Persamaan~\ref{eq:query-text-image-bab3}, $e_v$ merupakan bukti visual yang dihasilkan Qwen2-VL dan $q_{vi}$ merupakan \textit{enriched query}. Rincian implementasi ditunjukkan pada Pseudocode~\ref{lst:text-image-rag-bab3}.
+
+\begin{lstlisting}[
+caption={Pseudocode pipeline text-image RAG},
+label={lst:text-image-rag-bab3}
+]
+Input : pertanyaan q, citra v, indeks I, Top-k = 5
+Output: jawaban a dan konteks C
+
+e_v <- ekstraksi bukti visual dari q dan v menggunakan Qwen2-VL
+
+Jika e_v terdeteksi lemah:
+    e_v <- ulangi ekstraksi dengan instruksi visual lebih ketat
+
+Jika e_v tetap tidak memadai:
+    kembalikan respons bahwa citra belum dikenali dengan andal
+
+q_vi <- gabungkan q dan e_v
+C_raw <- retrieve(q_vi, I, 5)
+C <- saring C_raw berdasarkan ambang dan selisih skor
+
+P <- susun prompt dari q, e_v, dan C
+a <- hasil generasi Qwen2.5 menggunakan P
+a <- bersihkan keluaran a
+
+Jika a terdeteksi tidak layak:
+    a <- generasi ulang berbasis bukti visual
+
+kembalikan a dan C
+\end{lstlisting}
+
+\subsection{\textit{Text-Audio RAG}}
+\label{subsec:pipeline-text-audio}
+
+\textit{Pipeline text-audio RAG} menerima pertanyaan dan berkas audio. Qwen2-Audio-7B-Instruct menghasilkan transkripsi atau konteks tekstual, kemudian hasil tersebut digabungkan dengan pertanyaan untuk membentuk \textit{enriched query}. Kueri digunakan untuk mengambil lima konteks. Setelah pemrosesan audio selesai, model audio dilepas dari memori GPU sebelum Qwen2.5 menghasilkan jawaban akhir.
+
+\begin{equation}
+\label{eq:query-text-audio-bab3}
+q_{au} =
+\operatorname{Concat}
+\left(
+q,t_u
+\right),
+\qquad
+C_5 =
+\operatorname{TopK}_{5}
+\left(
+\left\{
+s_i(q_{au},I)
+\right\}_{i=1}^{N}
+\right)
+\end{equation}
+
+Pada Persamaan~\ref{eq:query-text-audio-bab3}, $t_u$ merupakan konteks tekstual dari audio $u$ dan $q_{au}$ merupakan \textit{enriched query}. Pseudocode~\ref{lst:text-audio-rag-bab3} menggambarkan alur logis satu permintaan pada aplikasi. Strategi dua fase yang digunakan dalam pengujian dijelaskan terpisah pada Subbab~\ref{subsec:pengukuran-latency}.
+
+\begin{lstlisting}[
+caption={Pseudocode pipeline text-audio RAG pada aplikasi},
+label={lst:text-audio-rag-bab3}
+]
+Input : pertanyaan q, audio u, indeks I, Top-k = 5
+Output: jawaban a dan konteks C
+
+t_u <- ekstraksi konteks tekstual dari u menggunakan Qwen2-Audio
+
+Jika t_u terdeteksi tidak layak:
+    t_u <- ulangi pemrosesan audio
+
+Jika t_u tetap tidak layak:
+    kembalikan respons bahwa audio belum dipahami dengan andal
+
+q_au <- gabungkan q dan t_u
+C <- retrieve(q_au, I, 5)
+
+lepaskan model audio dari memori GPU
+P <- susun prompt dari q, t_u, dan C
+a <- hasil generasi Qwen2.5 menggunakan P
+a <- bersihkan keluaran a
+
+Jika a terdeteksi tidak layak:
+    a <- generasi ulang atau respons alternatif
+
+kembalikan a dan C
+\end{lstlisting}
+
+\subsection{\textit{Pipeline} Pengujian \textit{Image-Only}}
+\label{subsec:pipeline-image-only}
+
+\textit{Image-only} tidak tersedia sebagai mode aplikasi. Skenario ini mengevaluasi kemampuan dasar Qwen2-VL-2B-Instruct dalam memahami citra tanpa \textit{retrieval}, FAISS, dan Qwen2.5. Model menerima citra serta instruksi deskripsi, kemudian menghasilkan keluaran tekstual yang dibandingkan dengan \textit{ground truth} menggunakan \textit{cosine similarity}. Waktu pemrosesan dicatat sebagai \textit{latency}.
+
+Skenario ini digunakan sebagai acuan diagnostik untuk \textit{text-image RAG}. Keluaran \textit{image-only} yang rendah dapat menunjukkan keterbatasan pada pemahaman visual, sedangkan keluaran \textit{image-only} yang baik tetapi hasil RAG multimodal menurun mengarahkan analisis pada pembentukan \textit{enriched query}, \textit{retrieval}, atau generasi jawaban akhir.
+
+\subsection{\textit{Pipeline} Pengujian \textit{Audio-Only}}
+\label{subsec:pipeline-audio-only}
+
+\textit{Audio-only} tidak tersedia sebagai mode aplikasi. Skenario ini mengevaluasi kemampuan dasar Qwen2-Audio-7B-Instruct dalam memahami informasi utama pada audio tanpa \textit{retrieval}, FAISS, dan Qwen2.5. Keluaran tekstual dibandingkan dengan \textit{ground truth} menggunakan \textit{cosine similarity}, sedangkan waktu pemrosesan dicatat sebagai \textit{latency}.
+
+Pengujian tidak diposisikan sebagai transkripsi kata demi kata sehingga \textit{Word Error Rate} tidak digunakan. Hasil \textit{audio-only} menjadi acuan diagnostik untuk membedakan keterbatasan pemahaman audio dari keterbatasan pembentukan \textit{enriched query}, \textit{retrieval}, dan generasi jawaban pada \textit{text-audio RAG}.
+
+\section{Konfigurasi Representasi Numerik Model}
+\label{sec:konfigurasi-representasi-bab3}
+
+Eksperimen membandingkan FP32, FP16, dan 4-bit NF4. Seluruh model yang terlibat dalam satu \textit{pipeline} menggunakan konfigurasi representasi numerik yang sama. Pada \textit{text-image RAG} FP16, Qwen2-VL dan Qwen2.5 sama-sama menggunakan FP16. Pada \textit{text-audio RAG} 4-bit NF4, Qwen2-Audio dan Qwen2.5 sama-sama menggunakan 4-bit NF4. Pengendalian tersebut memastikan bahwa label konfigurasi merepresentasikan keseluruhan \textit{pipeline}, bukan hanya salah satu model.
+
+\subsection{FP32}
+\label{subsec:konfigurasi-fp32}
+
+Model dimuat menggunakan \texttt{torch.float32}. TF32 dinonaktifkan pada \textit{backend} CUDA agar pengujian FP32 tidak menggunakan jalur akselerasi TF32. Konfigurasi ini digunakan sebagai representasi numerik penuh dalam eksperimen.
+
+\subsection{FP16}
+\label{subsec:konfigurasi-fp16}
+
+Model dimuat menggunakan \texttt{torch.float16}. Konfigurasi ini menggunakan bobot dan operasi \textit{half precision} pada GPU. FP16 mengurangi kebutuhan penyimpanan bobot dibandingkan FP32, tetapi pengaruhnya terhadap \textit{latency} tetap ditentukan melalui hasil empiris.
+
+\subsection{4-bit NF4}
+\label{subsec:konfigurasi-nf4}
+
+Konfigurasi 4-bit diterapkan menggunakan BitsAndBytes dengan bobot NF4, tipe data komputasi FP16, dan \textit{double quantization}. Parameter implementasi ditunjukkan sebagai berikut.
+
+\begin{lstlisting}[
+caption={Konfigurasi kuantisasi 4-bit NF4},
+label={lst:konfigurasi-nf4-bab3},
+numbers=none
+]
+load_in_4bit=True
+bnb_4bit_quant_type="nf4"
+bnb_4bit_compute_dtype=torch.float16
+bnb_4bit_use_double_quant=True
+\end{lstlisting}
+
+Konfigurasi tersebut menunjukkan bahwa bobot disimpan menggunakan representasi NF4, sedangkan komputasi dijalankan menggunakan FP16. Oleh karena itu, konfigurasi ini disebut 4-bit NF4 dan tidak disamakan dengan kuantisasi integer 4-bit linier. Penggunaan 4-bit NF4 ditujukan terutama untuk mengurangi kebutuhan memori. Konfigurasi ini tidak diasumsikan selalu menghasilkan \textit{latency} paling rendah.
+
+\section{Desain Pengujian}
+\label{sec:desain-pengujian}
+
+Pengujian dirancang agar perubahan hasil dapat ditelusuri terhadap variabel yang dibandingkan. Pada perbandingan representasi numerik, data, \textit{ground truth}, indeks, mekanisme \textit{retrieval}, batas token, dan perangkat keras dipertahankan sama. Pada perbandingan konfigurasi \textit{chunking}, data dan konfigurasi model dipertahankan sama, sedangkan indeks \textit{fixed-size} dan \textit{recursive} digunakan secara bergantian. Skrip evaluasi melakukan validasi konfigurasi sebelum inferensi utama dijalankan.
+
+\subsection{Skenario Evaluasi}
+\label{subsec:skenario-evaluasi}
+
+Delapan skenario evaluasi ditunjukkan pada Tabel~\ref{tab:skenario-evaluasi-bab3}. Lima skenario konfigurasi utama ditempatkan terlebih dahulu, kemudian tiga skenario RAG \textit{recursive} ditempatkan sebagai pembanding.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{0.8cm} p{3.6cm} p{2.2cm} p{4.8cm} p{2.2cm}}
+    \caption{Skenario evaluasi sistem}
+    \label{tab:skenario-evaluasi-bab3} \\
+    \hline
+    \textbf{No.} & \textbf{Skenario} & \textbf{Masukan} & \textbf{Model yang Terlibat} & \textbf{Indeks} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{5}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{No.} & \textbf{Skenario} & \textbf{Masukan} & \textbf{Model yang Terlibat} & \textbf{Indeks} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    1 & \textit{Text-Only RAG Fixed-Size} & Teks & Qwen2.5-1.5B-Instruct & \textit{Fixed-size} \\
+    2 & \textit{Image-Only} & Citra & Qwen2-VL-2B-Instruct & Tidak menggunakan indeks \\
+    3 & \textit{Audio-Only} & Audio & Qwen2-Audio-7B-Instruct & Tidak menggunakan indeks \\
+    4 & \textit{Text-Image RAG Fixed-Size} & Teks dan citra & Qwen2-VL-2B-Instruct dan Qwen2.5-1.5B-Instruct & \textit{Fixed-size} \\
+    5 & \textit{Text-Audio RAG Fixed-Size} & Teks dan audio & Qwen2-Audio-7B-Instruct dan Qwen2.5-1.5B-Instruct & \textit{Fixed-size} \\
+    6 & \textit{Text-Only RAG Recursive} & Teks & Qwen2.5-1.5B-Instruct & \textit{Recursive} \\
+    7 & \textit{Text-Image RAG Recursive} & Teks dan citra & Qwen2-VL-2B-Instruct dan Qwen2.5-1.5B-Instruct & \textit{Recursive} \\
+    8 & \textit{Text-Audio RAG Recursive} & Teks dan audio & Qwen2-Audio-7B-Instruct dan Qwen2.5-1.5B-Instruct & \textit{Recursive} \\
+\end{longtable}
+}
+
+Setiap skenario dijalankan menggunakan FP32, FP16, dan 4-bit NF4. Setiap konfigurasi representasi numerik mencakup delapan skenario dengan 10 data uji, sehingga menghasilkan 80 inferensi utama. Tiga konfigurasi menghasilkan total 240 inferensi utama. Jumlah tersebut tidak mencakup \textit{warm-up}, percobaan ulang internal, evaluasi RAGAS, dan \textit{profiling} kebutuhan memori GPU.
+
+\subsection{Konfigurasi Eksperimen}
+\label{subsec:konfigurasi-eksperimen-bab3}
+
+Konfigurasi eksperimen ditunjukkan pada Tabel~\ref{tab:konfigurasi-eksperimen-bab3}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{p{5.4cm} p{7.6cm}}
+    \caption{Konfigurasi eksperimen}
+    \label{tab:konfigurasi-eksperimen-bab3} \\
+    \hline
+    \textbf{Parameter} & \textbf{Nilai} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{2}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Parameter} & \textbf{Nilai} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    Model \textit{embedding} & all-MiniLM-L6-v2 \\
+    Dimensi \textit{embedding} & 384 \\
+    Indeks vektor & FAISS \texttt{IndexFlatIP} \\
+    Top-$k$ \textit{retrieval} & 5 konteks \\
+    Ambang relevansi & 0,38 pada skor gabungan hasil \textit{reranking} \\
+    Batas masukan Qwen2.5 & 2048 token \\
+    Batas keluaran Qwen2.5 & 384 token \\
+    Batas keluaran Qwen2-VL & 256 token \\
+    Batas keluaran Qwen2-Audio & 128 token \\
+    Batas piksel citra & 200704--1003520 piksel \\
+    Durasi audio maksimum & 30 detik \\
+    Konfigurasi representasi numerik & FP32, FP16, dan 4-bit NF4 \\
+    Metode generasi & Deterministik, \texttt{do\_sample=False} \\
+    Ukuran \textit{batch} & Satu data per inferensi \\
+\end{longtable}
+}
+
+Batas keluaran Qwen2-VL dan Qwen2-Audio digunakan pada tahap ekstraksi informasi media. Batas 384 token digunakan oleh Qwen2.5 untuk generasi teks, sedangkan implementasi \textit{text-image RAG} dapat menerapkan batas yang lebih kecil pada jawaban akhir melalui fungsi \texttt{min} untuk menjaga keluaran tetap ringkas.
+
+\subsection{Kontrol Eksperimen}
+\label{subsec:kontrol-eksperimen}
+
+Dokumen, pertanyaan, citra, audio, \textit{ground truth}, Top-$k=5$, ambang relevansi, batas token, perangkat keras, dan mekanisme \textit{retrieval} dipertahankan sama pada konfigurasi yang dibandingkan. Pada skenario multimodal, seluruh model dalam satu \textit{pipeline} menggunakan representasi numerik yang sama. Perubahan FP32, FP16, atau 4-bit NF4 tidak mengubah indeks dan aturan \textit{reranking}.
+
+Generasi dijalankan dengan satu data per inferensi. \textit{Warm-up} dilakukan sebelum pengujian utama dan tidak dimasukkan ke hasil. Jumlah konteks, skor konteks terbaik, waktu komponen, jawaban, dan status kesalahan disimpan apabila tersedia. Rata-rata metrik dihitung dari data dengan inferensi berhasil dan keluaran tidak kosong. Jumlah data berhasil, jumlah data gagal, dan pesan kesalahan dipertahankan agar rata-rata dapat ditafsirkan bersama tingkat keberhasilan sistem.
+
+\subsection{Validasi Konfigurasi Sebelum Pengujian}
+\label{subsec:validasi-konfigurasi-sebelum-pengujian}
+
+Sebelum pengujian dijalankan, skrip memeriksa label eksperimen, mode model, indeks FAISS, parameter generasi, dan data uji. Pemeriksaan diterapkan pada FP32, FP16, dan 4-bit NF4 dengan menyesuaikan model teks, visual, atau audio yang digunakan oleh setiap \textit{pipeline}.
+
+Validasi juga mencakup Top-$k$, batas token, keberadaan indeks dan metadata, kelengkapan kolom dataset, serta ketersediaan berkas media. Setelah konfigurasi dinyatakan sesuai, satu masukan awal dijalankan sebagai \textit{warm-up}. Ketidaksesuaian konfigurasi menghentikan proses atau menyebabkan data terkait dicatat sebagai gagal sehingga tidak diperlakukan sebagai hasil valid.
+
+\subsection{Evaluasi Kualitas Keluaran}
+\label{subsec:evaluasi-kualitas-keluaran}
+
+Skenario RAG dievaluasi menggunakan BLEU-1 dan ROUGE-L F1. BLEU-1 pada implementasi menghitung presisi unigram dengan \textit{brevity penalty}, sedangkan ROUGE-L F1 menggunakan \textit{longest common subsequence} dan rata-rata harmonik antara \textit{precision} dan \textit{recall}. Penamaan tersebut digunakan secara konsisten pada Bab IV.
+
+Jawaban tidak langsung dinilai dalam bentuk keluaran mentah. Skrip mengekstraksi bagian jawaban akhir, menghapus label keluaran dan bagian sumber apabila ada, menormalisasi Unicode, huruf, tanda baca, serta spasi, kemudian melakukan tokenisasi. Pada \textit{text-image RAG}, teks evaluasi dibatasi maksimal 70 kata untuk mencegah keluaran berulang yang terlalu panjang mendominasi metrik leksikal. Aturan normalisasi mengikuti skrip masing-masing skenario, tetapi dipertahankan sama pada FP32, FP16, 4-bit NF4, indeks \textit{fixed-size}, dan indeks \textit{recursive} dalam skenario yang sama.
+
+Pada \textit{text-only RAG}, skor dihitung terhadap seluruh referensi ekuivalen dan nilai tertinggi dipilih. Pada \textit{text-image RAG} dan \textit{text-audio RAG}, skor dihitung terhadap satu referensi kanonik per data. Oleh karena itu, perbandingan utama dilakukan dalam skenario yang sama. Perbandingan antarskenario digunakan secara deskriptif dan tidak diperlakukan sebagai perbandingan yang sepenuhnya setara.
+
+Skenario \textit{image-only} dan \textit{audio-only} menggunakan \textit{cosine similarity} antara \textit{embedding} keluaran dan referensi. Kedua vektor dibentuk menggunakan all-MiniLM-L6-v2 dan dinormalisasi sebelum skor kesamaan dihitung. Rincian evaluasi leksikal ditunjukkan pada Pseudocode~\ref{lst:evaluasi-keluaran-bab3}.
+
+\begin{lstlisting}[
+caption={Pseudocode evaluasi kualitas keluaran skenario RAG},
+label={lst:evaluasi-keluaran-bab3}
+]
+Input : jawaban model a, daftar referensi R, aturan skenario z
+Output: skor BLEU-1 b dan ROUGE-L F1 r
+
+a_eval <- ekstrak bagian jawaban akhir dari a
+a_eval <- hapus label keluaran dan informasi sumber
+a_eval <- normalisasi sesuai aturan skenario z
+
+Jika z adalah text-image RAG dan a_eval melebihi 70 kata:
+    a_eval <- ambil 70 kata pertama
+
+B <- daftar skor BLEU-1 kosong
+G <- daftar skor ROUGE-L F1 kosong
+
+Untuk setiap referensi r_i pada R:
+    r_eval <- normalisasi r_i sesuai aturan skenario z
+    tambahkan BLEU-1(a_eval, r_eval) ke B
+    tambahkan ROUGE-L F1(a_eval, r_eval) ke G
+
+b <- nilai maksimum B
+r <- nilai maksimum G
+kembalikan b dan r
+\end{lstlisting}
+
+\subsection{Evaluasi Kualitas \textit{Retrieval}}
+\label{subsec:evaluasi-retrieval}
+
+Kualitas \textit{retrieval} pada enam skenario RAG dievaluasi menggunakan \textit{context precision} dan \textit{context recall}. Evaluasi dilakukan melalui RAGAS menggunakan Llama-3.1-8B-Instant sebagai model evaluator. Lima konteks dipertahankan, sedangkan setiap konteks dibatasi maksimal 800 karakter pada payload evaluator. Batas keluaran evaluator ditetapkan 4096 token dan batas waktu evaluasi 240 detik.
+
+Sebelum evaluasi RAGAS, spasi konteks dinormalisasi dan angka yang berdiri sendiri dihapus sebagai bagian dari penyaringan nomor halaman pada skrip evaluasi. Tahap tersebut hanya diterapkan pada salinan konteks yang dikirim kepada evaluator dan tidak mengubah konteks yang digunakan untuk menghasilkan jawaban. Konsekuensi aturan tersebut terhadap konteks yang memuat informasi numerik dipertimbangkan sebagai keterbatasan interpretasi \textit{context precision} dan \textit{context recall}.
+
+Pada pengujian final FP32, \textit{context precision} dan \textit{context recall} dihitung untuk enam skenario RAG. Hasil FP16 dan 4-bit NF4 yang telah diperoleh sebelumnya dipertahankan karena dokumen, pertanyaan, \textit{ground truth}, Top-$k$, indeks, konteks \textit{retrieval}, model evaluator, dan konfigurasi evaluasi tidak diubah.
+
+\subsection{Pengukuran \textit{Latency}}
+\label{subsec:pengukuran-latency}
+
+\textit{Warm-up} dijalankan sebelum pengukuran utama dan dikeluarkan dari hasil. Pada \textit{text-only RAG}, nilai utama menggunakan \texttt{total\_s} dari \textit{pipeline}. jika tidak tersedia, skrip menggunakan pengukuran \textit{wall-clock}. Pada \textit{image-only}, nilai diambil dari \texttt{total\_s}, \texttt{vision\_total\_s}, atau \textit{wall-clock}. Pada \textit{audio-only}, nilai diambil dari \texttt{total\_s}, \texttt{audio\_total\_s}, atau \textit{wall-clock} sesuai nilai yang tersedia.
+
+Pada \textit{text-image RAG}, \textit{latency} mencakup pemrosesan citra, \textit{retrieval}, dan generasi jawaban. Pada aplikasi, \textit{text-audio RAG} memproses satu permintaan secara berurutan dan melepas model audio sebelum memuat model teks. Pemuatan ulang model pada permintaan berikutnya dapat menambah \textit{startup latency} operasional.
+
+Pengujian \textit{text-audio RAG} menggunakan strategi dua fase. Seluruh audio diproses terlebih dahulu dengan model audio tetap dimuat, kemudian model audio dilepas satu kali. Setelah itu, seluruh \textit{text RAG} dijalankan. \textit{Latency} per data dihitung sebagai agregasi dua komponen:
+
+\begin{equation}
+\label{eq:latency-text-audio-bab3}
+L_{\mathrm{text\mbox{-}audio}}
+=
+L_{\mathrm{audio}}
++
+L_{\mathrm{text\mbox{-}RAG}}
+\end{equation}
+
+Nilai pada Persamaan~\ref{eq:latency-text-audio-bab3} merupakan \textit{latency} komponen teragregasi, bukan satu pengukuran \textit{wall-clock} utuh dari awal hingga akhir permintaan tunggal. \textit{Warm-up} audio dan \textit{warm-up text RAG} tidak dimasukkan ke hasil. Komponen \textit{wall-clock}, waktu \textit{retrieval}, waktu generasi, dan waktu pemrosesan media disimpan apabila tersedia untuk kebutuhan audit.
+
+\subsection{\textit{Profiling} Kebutuhan Memori GPU}
+\label{subsec:profiling-memori-gpu}
+
+\textit{Profiling} dilakukan pada lima skenario konfigurasi utama, yaitu \textit{text-only RAG}, \textit{image-only}, \textit{audio-only}, \textit{text-image RAG}, dan \textit{text-audio RAG} dengan indeks \textit{fixed-size} pada skenario RAG. Setiap skenario menggunakan 10 data dan dijalankan pada FP32, FP16, serta 4-bit NF4. Dengan demikian, terdapat 15 kombinasi skenario--representasi numerik dan 150 pengukuran pada tingkat data.
+
+Pengukuran menyimpan memori PyTorch sebelum dan setelah inferensi, \textit{peak allocated memory}, \textit{peak reserved memory}, penggunaan memori GPU sebelum, setelah, dan pada kondisi puncak, serta selisih penggunaan puncak. Pengambilan sampel tingkat perangkat dilakukan setiap 0,10 detik menggunakan informasi dari GPU. Utilisasi GPU, daya, temperatur, jumlah sampel, \textit{latency pipeline}, \textit{wall-clock latency}, status keberhasilan, dan pesan kesalahan juga disimpan. Pada \textit{text-audio RAG}, puncak fase audio dan fase \textit{text RAG} dipisahkan apabila tersedia.
+
+\textit{Torch peak allocated} dan \textit{torch peak reserved} menjelaskan alokasi yang dikelola PyTorch. \textit{GPU memory used peak} menggambarkan puncak penggunaan memori pada perangkat GPU selama inferensi dan dapat mencakup alokasi selain tensor yang dikelola PyTorch. Utilisasi GPU dianalisis sebagai metrik terpisah dan tidak digunakan sebagai sinonim kebutuhan VRAM.
+
+\textit{Profiling} dibatasi pada konfigurasi utama \textit{fixed-size} karena tujuan pengukuran adalah membandingkan pengaruh FP32, FP16, dan 4-bit NF4 terhadap kebutuhan memori pada konfigurasi sistem yang representatif. \textit{Recursive chunking} tetap dibandingkan melalui kualitas keluaran, kualitas \textit{retrieval}, dan \textit{latency}. Kegagalan inferensi, termasuk kehabisan memori, dicatat secara transparan dan tidak diubah menjadi nilai valid.
+
+\section{Metode Analisis}
+\label{sec:metode-analisis}
+
+Analisis dilakukan pada empat tingkat. Kualitas keluaran dianalisis menggunakan BLEU-1, ROUGE-L F1, atau \textit{cosine similarity} sesuai skenario. Kualitas \textit{retrieval} dianalisis menggunakan \textit{context precision} dan \textit{context recall}. \textit{Latency} dianalisis berdasarkan waktu utama dan komponen yang tersedia. Kebutuhan memori GPU dianalisis pada 15 kombinasi \textit{profiling}.
+
+Perbandingan representasi numerik dilakukan tanpa mengasumsikan bahwa jumlah bit yang lebih rendah selalu menghasilkan \textit{latency} lebih kecil. FP32, FP16, dan 4-bit NF4 dibandingkan berdasarkan hasil empiris. Konfigurasi yang mengurangi kebutuhan memori tetapi memiliki \textit{latency} lebih tinggi diperlakukan sebagai perbedaan antara efisiensi memori dan kecepatan inferensi, bukan sebagai kegagalan pengujian.
+
+Analisis konfigurasi \textit{chunking} dilakukan pada tiga kategori RAG dengan membandingkan BLEU-1, ROUGE-L F1, \textit{context precision}, \textit{context recall}, dan \textit{latency}. Interpretasi tidak mengisolasi pengaruh algoritma pemotongan secara tunggal karena konfigurasi utama dan pembanding juga memiliki ukuran \textit{chunk} serta \textit{overlap} yang berbeda. Perbedaan hasil dikaitkan dengan strategi pemisahan, granularitas, jumlah \textit{chunk}, panjang konteks, dan distribusi informasi dalam indeks.
+
+Perbandingan absolut antarskenario digunakan secara deskriptif. Analisis utama dilakukan dalam skenario yang sama karena karakteristik masukan, model, cakupan \textit{latency}, dan jumlah referensi dapat berbeda. Hasil juga dibaca bersama jumlah data berhasil dan status kegagalan agar rata-rata tidak menutupi keterbatasan inferensi.
+
+Rekomendasi akhir tidak ditentukan oleh satu metrik. Konfigurasi dipilih berdasarkan \textit{trade-off} antara kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU. Rekomendasi dibatasi pada domain dokumen dan layanan ITS yang digunakan dalam penelitian. Hasil numerik serta interpretasi seluruh pengujian disajikan pada Bab IV.
+

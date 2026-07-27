@@ -1,0 +1,30 @@
+\begin{center}
+  \large\textbf{ABSTRACT}
+\end{center}
+
+\addcontentsline{toc}{chapter}{ABSTRACT}
+
+\vspace{2ex}
+
+\begingroup
+% Menghilangkan padding
+\setlength{\tabcolsep}{0pt}
+
+\noindent
+\begin{tabularx}{\textwidth}{l >{\centering}m{3em} X}
+  \emph{Name}     & : & Defender Artha Widiprasetyo \\
+
+  \emph{Title}    & : & \textit{Multimodal Question Answering on Images and Audio Based on Qwen Model Using Retrieval-Augmented Generation (RAG)} \\
+
+  \emph{Advisors} & : & 1. Ir. Arta Kusuma Hernanda, S.T., M.T. \\
+                  &   & 2. Reza Fuad Rachmadi, S.T., M.T., Ph.D. \\
+\end{tabularx}
+\endgroup
+
+\emph{The development of Large Language Models (LLMs) has encouraged the use of artificial intelligence in question answering systems. However, LLMs have limitations because their knowledge is static and may produce factually incorrect answers or hallucinations. This limitation becomes more critical in information services that require answers grounded in local and institution-specific documents. To address this issue, Retrieval-Augmented Generation (RAG) is used by combining the generative capability of language models with information retrieval from an external knowledge base. This research aims to design, implement, and evaluate a multimodal question answering system based on the Qwen model and the RAG method in a limited-computing-resource environment.}
+
+\emph{The developed system uses a textual document-based knowledge base processed through text extraction, chunking, embedding, and indexing using FAISS. Text input is processed through the RAG pipeline, while image and audio inputs are processed using Qwen multimodal models to support image understanding, audio understanding, and multimodal input combined with retrieved contexts. The evaluation is conducted in several scenarios, including text-only RAG, image-only, audio-only, text-image RAG, and text-audio RAG. This research also compares fixed-size and recursive chunking methods, as well as numerical representation configurations consisting of FP32, FP16, and 4-bit NF4. In addition, an INT8 Weight-Only A16W8 evaluation is conducted on the fixed-size configuration to analyze its effect on latency and GPU memory usage.}
+
+\emph{The evaluation uses BLEU-1, ROUGE-L F1, context precision, context recall, cosine similarity, latency, and GPU memory usage metrics. The results show that the RAG system can retrieve relevant contexts and generate answers aligned with the source documents in several scenarios. FP16 provides the most balanced output quality across many RAG scenarios, especially in the fixed-size configuration. The 4-bit NF4 configuration achieves the lowest GPU memory usage, but it does not always produce the lowest latency due to quantization and dequantization overhead. The additional evaluation shows that INT8 Weight-Only A16W8 can reduce latency in several fixed-size scenarios, although its memory efficiency remains between FP16 and 4-bit NF4. Therefore, selecting the model configuration requires considering the trade-off between output quality, response time, and GPU memory usage.}
+
+\emph{Keywords}: \emph{Question Answering}, \emph{Qwen}, \emph{Retrieval-Augmented Generation}, \emph{RAG}, \emph{Multimodal}, \emph{FP32}, \emph{FP16}, \emph{4-bit NF4}, \emph{INT8 Weight-Only}.

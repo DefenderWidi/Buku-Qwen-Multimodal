@@ -1,0 +1,96 @@
+\chapter{PENDAHULUAN}
+
+\section{Latar Belakang}
+
+Institusi pendidikan tinggi memiliki kebutuhan layanan informasi yang kompleks karena informasi akademik, administratif, dan layanan mahasiswa sering tersebar dalam berbagai dokumen, panduan, pengumuman, serta prosedur institusi. Kondisi tersebut dapat menyulitkan pengguna dalam memperoleh informasi secara cepat, konsisten, dan sesuai konteks, terutama ketika pertanyaan yang diajukan berkaitan dengan dokumen atau prosedur tertentu. Dalam konteks ini, sistem \textit{question answering} dapat digunakan untuk membantu proses pencarian informasi karena memungkinkan pengguna menyampaikan pertanyaan dalam bahasa alami dan memperoleh jawaban berdasarkan sumber pengetahuan yang tersedia. Penelitian mengenai penerapan sistem tanya jawab di lingkungan universitas menunjukkan bahwa teknologi tersebut dapat dimanfaatkan untuk mendukung layanan informasi akademik dan administratif \cite{peyton2025universitychatbots}.
+
+Perkembangan model bahasa berskala besar atau \textit{Large Language Models} (LLM) semakin memperluas kemampuan sistem \textit{question answering} dalam memahami pertanyaan dan menghasilkan jawaban berbasis bahasa alami. LLM mampu mendukung berbagai tugas pemrosesan bahasa alami, termasuk \textit{question answering}. Namun, penggunaan LLM secara langsung memiliki keterbatasan karena pengetahuan model bergantung pada data pelatihan dan tidak selalu mencakup informasi spesifik institusi yang bersifat lokal, dinamis, atau tersimpan dalam dokumen tertentu. Selain itu, LLM dapat menghasilkan jawaban yang tidak akurat, tidak sesuai fakta, atau tidak relevan terhadap konteks pertanyaan. Fenomena tersebut dikenal sebagai \textit{hallucination} \cite{ji2023surveyhallucination}. Keterbatasan ini menjadi permasalahan penting karena jawaban yang dihasilkan oleh sistem perlu mengacu pada sumber informasi yang benar dan dapat dipertanggungjawabkan.
+
+Salah satu pendekatan yang digunakan untuk mengatasi keterbatasan tersebut adalah \textit{Retrieval-Augmented Generation} (RAG). RAG menggabungkan kemampuan generatif LLM dengan mekanisme pengambilan informasi dari basis pengetahuan eksternal. Dalam pendekatan ini, sistem terlebih dahulu mengambil informasi yang relevan dari dokumen sumber, kemudian menggunakan informasi tersebut sebagai dasar dalam menghasilkan jawaban \cite{NEURIPS2020_6b493230}. Dalam konteks pendidikan, penggunaan RAG dinilai relevan karena dapat membantu membatasi jawaban berdasarkan cakupan pengetahuan tertentu dan mengurangi kemungkinan munculnya jawaban yang tidak didukung oleh sumber \cite{swacha2025rageducationchatbots}. Oleh karena itu, RAG sesuai digunakan dalam sistem \textit{question answering} berbasis dokumen institusi.
+
+Meskipun sistem \textit{question answering} berbasis dokumen umumnya menggunakan input teks, kebutuhan pengguna tidak selalu terbatas pada pertanyaan tekstual. Dalam praktiknya, pengguna dapat memberikan informasi tambahan dalam bentuk citra, seperti tangkapan layar, foto dokumen, atau gambar pengumuman, serta dalam bentuk audio. Kondisi tersebut mendorong kebutuhan terhadap sistem \textit{question answering} multimodal yang mampu memproses lebih dari satu jenis input. Model bahasa multimodal memungkinkan sistem memahami informasi lintas modalitas dan menghasilkan keluaran berdasarkan konteks yang lebih luas dibandingkan model berbasis teks saja \cite{10.1093/nsr/nwae403}.
+
+Salah satu keluarga model yang mendukung pengembangan sistem tersebut adalah Qwen. Keluarga model Qwen menyediakan kemampuan pemrosesan teks, citra, dan audio melalui varian model yang berbeda \cite{yang2024qwen25, wang2024qwen2vlenhancingvisionlanguagemodels, chu2024qwen2audiotechnicalreport}. Kemampuan tersebut memungkinkan pengembangan sistem \textit{question answering} multimodal dengan pendekatan modular, yaitu setiap jenis input diproses menggunakan komponen model yang sesuai, kemudian hasilnya diintegrasikan dalam proses penjawaban berbasis dokumen.
+
+Di sisi lain, penerapan sistem \textit{question answering} multimodal berbasis LLM dan RAG menghadapi tantangan dari sisi kebutuhan sumber daya komputasi. Pemrosesan teks, citra, audio, retrieval dokumen, dan generasi jawaban membutuhkan kapasitas komputasi dan memori yang berbeda. Kondisi ini menjadi penting ketika sistem diterapkan pada lingkungan dengan keterbatasan GPU dan memori. Oleh karena itu, evaluasi sistem perlu mempertimbangkan tidak hanya kualitas keluaran, tetapi juga \textit{latency} dan kebutuhan memori GPU.
+
+Selain konfigurasi model, metode pemotongan dokumen atau \textit{chunking} juga berpengaruh terhadap proses retrieval. Dokumen perlu dibagi menjadi bagian-bagian yang lebih kecil agar informasi yang relevan dapat ditemukan dan digunakan sebagai konteks jawaban. Perbedaan metode \textit{chunking} dapat menghasilkan karakteristik konteks retrieval yang berbeda. Oleh karena itu, pengaruh metode \textit{chunking} terhadap kualitas jawaban dan kualitas retrieval perlu dievaluasi.
+
+Berdasarkan uraian tersebut, penelitian ini berfokus pada pengembangan dan evaluasi sistem \textit{question answering} multimodal citra dan audio berbasis model Qwen dengan metode RAG. Sistem dikembangkan menggunakan arsitektur modular untuk memproses input teks, citra, dan audio serta mengintegrasikannya dengan basis pengetahuan berbasis dokumen tekstual. Evaluasi dilakukan pada beberapa skenario untuk mengetahui pengaruh metode \textit{chunking} dan konfigurasi representasi numerik model terhadap performa sistem. Hasil evaluasi digunakan untuk merumuskan rekomendasi berdasarkan \textit{trade-off} antara kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU pada lingkungan komputasi terbatas.
+
+\section{Rumusan Masalah}
+
+Berdasarkan latar belakang yang telah diuraikan, rumusan masalah dalam penelitian ini adalah sebagai berikut:
+\begin{enumerate}
+    \item Bagaimana merancang dan mengimplementasikan sistem \textit{question answering} multimodal berbasis model Qwen dengan metode \textit{Retrieval-Augmented Generation} (RAG) untuk memproses input teks, citra, dan audio?
+
+    \item Bagaimana performa sistem dalam menghasilkan jawaban yang relevan dan sesuai konteks pada skenario berbasis RAG?
+
+    \item Bagaimana kemampuan sistem dalam memproses input citra dan audio pada skenario non-retrieval?
+
+    \item Bagaimana pengaruh metode \textit{chunking} terhadap kualitas jawaban, kualitas retrieval, dan \textit{latency} pada skenario berbasis RAG?
+
+    \item Bagaimana pengaruh konfigurasi representasi numerik model terhadap kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU?
+
+    \item Konfigurasi sistem seperti apa yang memberikan \textit{trade-off} terbaik antara kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU?
+\end{enumerate}
+
+\section{Batasan Masalah atau Ruang Lingkup}
+
+Agar penelitian ini terarah dan fokus pada tujuan yang telah ditetapkan, ruang lingkup penelitian dibatasi pada beberapa hal berikut:
+
+\begin{enumerate}
+    \item Penelitian ini berfokus pada pengembangan dan evaluasi sistem \textit{question answering} multimodal berbasis model Qwen dengan metode \textit{Retrieval-Augmented Generation} (RAG).
+
+    \item Sistem dikembangkan menggunakan arsitektur modular untuk memproses input teks, citra, dan audio.
+
+    \item Basis pengetahuan yang digunakan dalam proses retrieval berupa dokumen tekstual, sedangkan citra dan audio digunakan sebagai input pengguna.
+
+    \item Pengujian dilakukan pada skenario berbasis RAG dan non-retrieval yang melibatkan input teks, citra, dan audio.
+
+    \item Evaluasi sistem mencakup kualitas keluaran, kualitas retrieval, kemampuan pemrosesan multimodal, \textit{latency}, dan kebutuhan memori GPU.
+
+    \item Penelitian membandingkan lebih dari satu metode \textit{chunking} dan lebih dari satu konfigurasi representasi numerik model.
+
+    \item Pengujian performa sistem dilakukan dalam kondisi \textit{single user}, sehingga hasil \textit{latency} dan kebutuhan memori GPU merepresentasikan pemrosesan satu permintaan pada satu waktu, bukan pengujian beban banyak pengguna secara bersamaan.
+
+    \item Penelitian ini tidak membahas pelatihan ulang atau \textit{fine-tuning} model, pengembangan model embedding baru, pembangunan indeks multimodal berbasis citra atau audio, maupun evaluasi UI/UX dan kepuasan pengguna.
+\end{enumerate}
+
+\section{Tujuan}
+
+Berdasarkan rumusan masalah yang telah disampaikan, tujuan penelitian ini adalah sebagai berikut:
+\begin{enumerate}
+    \item Merancang dan mengimplementasikan sistem \textit{question answering} multimodal berbasis model Qwen dengan metode \textit{Retrieval-Augmented Generation} (RAG).
+
+    \item Mengevaluasi performa sistem pada skenario berbasis RAG dalam menghasilkan jawaban yang relevan dan sesuai konteks.
+
+    \item Mengevaluasi kemampuan sistem dalam memproses input citra dan audio pada skenario non-retrieval.
+
+    \item Menganalisis pengaruh metode \textit{chunking} terhadap kualitas jawaban, kualitas retrieval, dan \textit{latency}.
+
+    \item Menganalisis pengaruh konfigurasi representasi numerik model terhadap kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU.
+
+    \item Merumuskan rekomendasi konfigurasi sistem berdasarkan \textit{trade-off} antara kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU pada lingkungan dengan sumber daya komputasi terbatas.
+\end{enumerate}
+
+\section{Manfaat}
+
+Penelitian ini diharapkan dapat memberikan manfaat bagi berbagai pihak, baik secara teoritis maupun praktis, sebagai berikut:
+\begin{enumerate}
+    \item \textbf{Bagi Penulis}
+
+    Penelitian ini memberikan kesempatan untuk memperdalam pemahaman mengenai pengembangan sistem \textit{question answering} multimodal berbasis model Qwen dan metode \textit{Retrieval-Augmented Generation} (RAG). Selain itu, penelitian ini memperkuat keterampilan dalam implementasi pipeline RAG, pemrosesan input teks, citra, dan audio, serta evaluasi performa sistem pada lingkungan dengan keterbatasan sumber daya.
+
+    \item \textbf{Bagi Pengembang Sistem}
+
+    Penelitian ini dapat menjadi acuan dalam membangun sistem \textit{question answering} berbasis dokumen yang mampu memproses input teks, citra, dan audio. Hasil penelitian dapat membantu pengembang dalam memilih metode \textit{chunking} dan konfigurasi representasi numerik model berdasarkan kebutuhan implementasi.
+
+    \item \textbf{Bagi Institusi Akademik}
+
+    Penelitian ini dapat menjadi dasar pengembangan sistem pendukung akses informasi akademik berbasis dokumen. Melalui pendekatan RAG, informasi yang tersebar dalam dokumen institusi dapat dimanfaatkan sebagai sumber pengetahuan yang lebih mudah diakses melalui sistem \textit{question answering}.
+
+    \item \textbf{Bagi Peneliti Selanjutnya}
+
+    Penelitian ini dapat menjadi referensi awal dalam pengembangan sistem \textit{question answering} multimodal berbasis LLM lokal, RAG, dan arsitektur modular. Hasil evaluasi dapat digunakan sebagai dasar untuk penelitian lanjutan mengenai optimasi performa, pengembangan metode retrieval, perluasan modalitas input, atau penerapan sistem pada domain institusi lain.
+\end{enumerate}

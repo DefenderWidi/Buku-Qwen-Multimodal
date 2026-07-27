@@ -1,0 +1,725 @@
+\chapter{TINJAUAN PUSTAKA}
+\label{chap:tinjauanpustaka}
+
+Bab ini membahas hasil penelitian atau perancangan terdahulu serta teori dan konsep teknis yang digunakan dalam pengembangan dan evaluasi sistem \textit{question answering} multimodal citra dan audio berbasis model Qwen dengan metode \textit{Retrieval-Augmented Generation} (RAG). Pembahasan penelitian terdahulu digunakan untuk menunjukkan posisi penelitian ini terhadap kajian sebelumnya, sedangkan pembahasan dasar teori mencakup \textit{Large Language Model} (LLM), tokenisasi dan generasi autoregresif, model bahasa multimodal, sistem \textit{question answering}, RAG, model Qwen, preprocessing data, embedding teks, FAISS, retrieval dan mekanisme gating, chunking dokumen, konfigurasi representasi numerik model, kuantisasi 4-bit NF4, kebutuhan memori GPU, latency, serta metrik evaluasi yang digunakan dalam penelitian.
+
+\section{Penelitian Terdahulu}
+\label{sec:penelitian-terdahulu}
+
+Penelitian ini berkaitan dengan beberapa kelompok studi sebelumnya, yaitu pengembangan \textit{Multimodal Large Language Model} (MLLM), pengembangan model Qwen untuk pemrosesan citra dan audio, penerapan \textit{Retrieval-Augmented Generation} (RAG) pada sistem \textit{question answering}, serta penggunaan indeks vektor dalam pencarian konteks dokumen. Bagian ini merangkum penelitian terdahulu yang menjadi landasan dan pembanding terhadap sistem yang dikembangkan.
+
+\subsection{Penelitian Yin et al. tentang Multimodal Large Language Model}
+
+Yin et al. melakukan kajian komprehensif mengenai perkembangan \textit{Multimodal Large Language Model} (MLLM) \cite{10.1093/nsr/nwae403}. Kajian tersebut menjelaskan bahwa MLLM memperluas kemampuan LLM tradisional dengan menambahkan pemrosesan lintas-modalitas, seperti teks, citra, audio, dan video. Secara umum, arsitektur MLLM terdiri atas \textit{multimodal encoder}, \textit{modality interface}, dan LLM utama sebagai komponen penalaran. Komponen-komponen tersebut memungkinkan masukan non-teks dikonversi menjadi representasi yang dapat dipahami oleh model bahasa.
+
+Studi tersebut juga menjelaskan bahwa pengembangan MLLM tidak hanya bergantung pada ukuran model, tetapi juga pada proses penyelarasan antarmodalitas dan data instruksi multimodal. Tantangan yang dibahas meliputi \textit{multimodal hallucination}, keterbatasan konteks panjang, kebutuhan komputasi yang tinggi, serta kesulitan mengevaluasi keluaran multimodal secara menyeluruh. Relevansi studi ini terhadap penelitian yang dilakukan terletak pada dasar konseptual pemrosesan multimodal, khususnya bagaimana citra dan audio dapat diubah menjadi konteks yang mendukung proses penjawaban berbasis teks.
+
+\subsection{Penelitian Wang et al. tentang Qwen2-VL}
+
+Wang et al. memperkenalkan Qwen2-VL sebagai model \textit{vision-language} yang dirancang untuk memahami informasi visual pada berbagai resolusi citra \cite{wang2024qwen2vlenhancingvisionlanguagemodels}. Model ini memiliki kemampuan untuk melakukan \textit{visual question answering}, memahami dokumen visual, membaca informasi dalam gambar, dan menangani struktur visual yang kompleks. Kemampuan tersebut menjadikan Qwen2-VL relevan untuk sistem yang memanfaatkan citra sebagai konteks tambahan dalam proses penjawaban.
+
+Dalam penelitian ini, Qwen2-VL digunakan untuk memproses masukan citra pada skenario \textit{image-only} dan \textit{text-image RAG}. Berbeda dari studi Wang et al. yang berfokus pada pengembangan dan evaluasi model secara umum, penelitian ini memanfaatkan Qwen2-VL sebagai komponen dalam sistem \textit{question answering} berbasis dokumen. Dengan demikian, kontribusi penelitian ini terletak pada integrasi kemampuan visual Qwen2-VL dengan proses retrieval dokumen dan generasi jawaban berbasis RAG.
+
+\subsection{Penelitian Chu et al. tentang Qwen2-Audio}
+
+Chu et al. memperkenalkan Qwen2-Audio sebagai model bahasa audio besar yang mampu memproses masukan audio dan menghasilkan respons berbasis teks \cite{chu2024qwen2audiotechnicalreport}. Model ini mendukung berbagai tugas, seperti pengenalan ucapan, analisis audio, dan interaksi berbasis suara. Qwen2-Audio menunjukkan bahwa informasi audio dapat dipahami secara langsung oleh model bahasa melalui representasi audio yang diselaraskan dengan kemampuan generatif LLM.
+
+Penelitian ini menggunakan Qwen2-Audio untuk mendukung skenario \textit{audio-only} dan \textit{text-audio RAG}. Pada skenario tersebut, audio tidak diperlakukan sebagai basis pengetahuan utama, melainkan sebagai konteks tambahan yang membantu sistem memahami maksud pertanyaan atau informasi pendukung dari pengguna. Dengan demikian, penelitian ini memperluas pemanfaatan Qwen2-Audio ke dalam alur RAG berbasis dokumen dan mengevaluasi dampaknya terhadap kualitas jawaban, latency, serta kebutuhan memori GPU.
+
+\subsection{Penelitian Lewis et al. dan Li et al. tentang Retrieval-Augmented Generation}
+
+Lewis et al. memperkenalkan RAG sebagai pendekatan yang menggabungkan mekanisme retrieval dengan model generatif untuk menyelesaikan tugas NLP yang membutuhkan pengetahuan eksternal \cite{NEURIPS2020_6b493230}. Dalam RAG, sistem terlebih dahulu mengambil dokumen atau pasase yang relevan dari basis pengetahuan, kemudian menggunakan konteks tersebut untuk menghasilkan jawaban. Pendekatan ini mengurangi ketergantungan model terhadap pengetahuan parametrik yang tersimpan selama pelatihan.
+
+Li et al. membahas penerapan RAG pada konteks pendidikan melalui survei sistematis \cite{LI2025100417}. Studi tersebut menegaskan bahwa RAG dapat meningkatkan relevansi dan faktualitas jawaban karena model diberi konteks dari dokumen eksternal. Hal ini penting pada lingkungan pendidikan dan institusional karena jawaban yang diberikan perlu dapat diverifikasi terhadap sumber tertentu. Relevansi kedua penelitian tersebut terhadap penelitian ini terletak pada penggunaan RAG untuk membangun sistem \textit{question answering} berbasis dokumen institusional.
+
+\subsection{Penelitian Gu dan Qin tentang Qwen dan RAG}
+
+Gu dan Qin mengembangkan sistem \textit{question answering} untuk artikel arXiv dengan menggabungkan model Qwen dan RAG \cite{10913101}. Sistem tersebut menggunakan mekanisme pemrosesan data, pemilihan rute, pencarian konten, dan generasi jawaban. Model Qwen digunakan sebagai komponen generatif, sedangkan retrieval digunakan untuk mengambil informasi akademik yang relevan sebelum proses penjawaban.
+
+Hasil penelitian tersebut menunjukkan bahwa kombinasi Qwen dan RAG dapat meningkatkan relevansi serta koherensi jawaban dibandingkan penggunaan model bahasa tanpa retrieval. Penelitian tersebut memiliki kedekatan dengan penelitian ini karena sama-sama memanfaatkan Qwen dan RAG. Perbedaannya, penelitian ini tidak hanya berfokus pada dokumen akademik berbasis teks, tetapi juga mengevaluasi masukan multimodal berupa citra dan audio, membandingkan konfigurasi \textit{chunking}, serta menganalisis konfigurasi representasi numerik model FP32, FP16, dan 4-bit NF4.
+
+\subsection{Penelitian tentang Indeks Vektor dan Efisiensi Retrieval}
+
+Indeks vektor merupakan komponen penting dalam sistem RAG karena menentukan kecepatan dan relevansi pengambilan konteks. FAISS digunakan secara luas untuk pencarian kemiripan vektor berskala besar karena menyediakan mekanisme pencarian \textit{nearest neighbor} yang efisien \cite{douze2024faiss}. Dalam sistem RAG, FAISS memungkinkan embedding query dibandingkan dengan embedding chunk dokumen untuk memperoleh konteks yang paling relevan.
+
+Penelitian ini memanfaatkan FAISS sebagai indeks vektor untuk menyimpan embedding chunk dokumen. Berbeda dari studi yang hanya berfokus pada efisiensi pencarian vektor, penelitian ini menempatkan FAISS sebagai bagian dari alur sistem yang lebih luas, yaitu preprocessing dokumen, chunking, embedding, retrieval, reranking, dan generasi jawaban oleh model Qwen. Dengan demikian, performa sistem tidak hanya dipengaruhi oleh pencarian vektor, tetapi juga oleh kualitas chunk, konfigurasi model, dan kemampuan generatif model dalam memanfaatkan konteks hasil retrieval.
+
+\subsection{Posisi Penelitian}
+
+Berdasarkan penelitian terdahulu, dapat disimpulkan bahwa kajian MLLM telah memberikan dasar konseptual untuk pemrosesan multimodal, Qwen2-VL dan Qwen2-Audio telah menunjukkan kemampuan pemrosesan citra dan audio, RAG telah terbukti relevan untuk sistem \textit{question answering} berbasis dokumen, dan FAISS mendukung retrieval berbasis embedding secara efisien. Namun, sebagian besar penelitian terdahulu belum secara bersamaan mengevaluasi sistem Qwen berbasis RAG pada masukan teks, citra, dan audio dengan konfigurasi \textit{chunking} dan representasi numerik model yang berbeda.
+
+Penelitian ini menempati posisi sebagai penelitian implementatif dan evaluatif yang mengintegrasikan Qwen2.5, Qwen2-VL, Qwen2-Audio, FAISS, dan RAG dalam satu sistem \textit{question answering} multimodal berbasis dokumen. Selain itu, penelitian ini menganalisis \textit{trade-off} antara kualitas keluaran, kualitas retrieval, latency, dan kebutuhan memori GPU pada konfigurasi FP32, FP16, dan 4-bit NF4.
+
+{
+\small
+\renewcommand{\arraystretch}{1.18}
+\setlength{\tabcolsep}{4pt}
+
+\begin{longtable}{p{2.9cm} p{3.1cm} p{4.4cm} p{4.0cm}}
+  \caption{Ringkasan penelitian atau perancangan terdahulu}
+  \label{tab:penelitian-terdahulu} \\
+  \hline
+  \textbf{Penelitian} &
+  \textbf{Fokus} &
+  \textbf{Hasil atau Kontribusi} &
+  \textbf{Relevansi dengan Penelitian Ini} \\
+  \hline
+  \endfirsthead
+
+  \multicolumn{4}{c}{\tablename\ \thetable\ -- lanjutan} \\
+  \hline
+  \textbf{Penelitian} &
+  \textbf{Fokus} &
+  \textbf{Hasil atau Kontribusi} &
+  \textbf{Relevansi dengan Penelitian Ini} \\
+  \hline
+  \endhead
+
+  \hline
+  \endfoot
+
+  \hline
+  \endlastfoot
+
+  Yin et al. \cite{10.1093/nsr/nwae403} &
+  Survei MLLM &
+  Menjelaskan arsitektur, pelatihan, kemampuan, dan tantangan model multimodal &
+  Menjadi dasar konseptual pemrosesan citra dan audio dalam sistem QA \\
+
+  Wang et al. \cite{wang2024qwen2vlenhancingvisionlanguagemodels} &
+  Qwen2-VL &
+  Mengembangkan model visi-bahasa untuk pemahaman citra, dokumen visual, dan VQA &
+  Menjadi dasar penggunaan Qwen2-VL pada skenario \textit{image-only} dan \textit{text-image RAG} \\
+
+  Chu et al. \cite{chu2024qwen2audiotechnicalreport} &
+  Qwen2-Audio &
+  Mengembangkan model audio-bahasa untuk pemrosesan audio dan respons tekstual &
+  Menjadi dasar penggunaan Qwen2-Audio pada skenario \textit{audio-only} dan \textit{text-audio RAG} \\
+
+  Lewis et al. \cite{NEURIPS2020_6b493230} &
+  RAG &
+  Menggabungkan retrieval dan model generatif untuk tugas berbasis pengetahuan eksternal &
+  Menjadi dasar arsitektur RAG dalam sistem QA berbasis dokumen \\
+
+  Li et al. \cite{LI2025100417} &
+  RAG pada pendidikan &
+  Menunjukkan relevansi RAG untuk meningkatkan faktualitas dan relevansi jawaban pada domain pendidikan &
+  Mendukung penggunaan RAG pada konteks institusi pendidikan \\
+
+  Gu dan Qin \cite{10913101} &
+  Qwen dan RAG &
+  Mengembangkan sistem QA artikel arXiv berbasis Qwen dan RAG &
+  Menjadi pembanding terdekat untuk integrasi Qwen dan RAG, tetapi penelitian ini menambahkan masukan citra, audio, chunking, dan profiling GPU \\
+
+  Douze et al. \cite{douze2024faiss} &
+  FAISS &
+  Menyediakan pustaka pencarian kemiripan vektor yang efisien &
+  Menjadi dasar penggunaan FAISS sebagai indeks embedding dokumen \\
+\end{longtable}
+}
+
+
+\section{Dasar Teori}
+\label{sec:teori-konsep-dasar}
+
+Bagian ini menjelaskan konsep-konsep teknis yang menjadi dasar perancangan, implementasi, dan evaluasi sistem. Konsep yang dibahas meliputi model bahasa besar, pemrosesan multimodal, RAG, model Qwen, preprocessing data, embedding, indeks vektor, chunking, representasi numerik model, kebutuhan memori GPU, latency, serta metrik evaluasi.
+
+\subsection{Large Language Model (LLM)}
+\label{sec:large-language-model}
+
+\textit{Large Language Model} (LLM) merupakan model bahasa berukuran besar yang dilatih menggunakan korpus teks berskala besar untuk memahami dan menghasilkan bahasa alami. LLM umumnya dibangun menggunakan arsitektur \textit{transformer}, yaitu arsitektur jaringan saraf yang memanfaatkan mekanisme \textit{self-attention} untuk menangkap hubungan antar-token dalam suatu urutan teks \cite{vaswani2017attention}. Arsitektur ini menjadi dasar bagi banyak model bahasa modern karena mampu memproses konteks panjang dan mempelajari hubungan semantik secara lebih fleksibel dibandingkan pendekatan berbasis urutan tradisional.
+
+Pada model \textit{transformer}, setiap token dalam masukan diubah menjadi representasi vektor. Representasi tersebut kemudian diproses melalui mekanisme \textit{attention} untuk menentukan seberapa besar suatu token perlu memperhatikan token lain dalam konteks yang sama. Secara umum, mekanisme \textit{scaled dot-product attention} dapat dirumuskan sebagai berikut:
+
+\begin{equation}
+\label{eq:scaled-dot-product-attention}
+\mathrm{Attention}(Q, K, V) =
+\mathrm{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V
+\end{equation}
+
+Pada Persamaan \ref{eq:scaled-dot-product-attention}, $Q$ merupakan matriks \textit{query}, $K$ merupakan matriks \textit{key}, $V$ merupakan matriks \textit{value}, dan $d_k$ merupakan dimensi dari vektor \textit{key}. Hasil perkalian $QK^T$ menunjukkan skor kemiripan antara token yang sedang diproses dengan token lain dalam konteks. Nilai tersebut kemudian dinormalisasi menggunakan fungsi \textit{softmax} dan digunakan untuk menghitung kombinasi berbobot dari $V$.
+
+Selain \textit{single-head attention}, arsitektur \textit{transformer} juga menggunakan \textit{multi-head attention}. Mekanisme ini memungkinkan model mempelajari beberapa jenis hubungan antar-token secara paralel. Secara umum, \textit{multi-head attention} dapat dituliskan sebagai berikut:
+
+\begin{equation}
+\label{eq:multi-head-attention}
+\mathrm{MultiHead}(Q,K,V) =
+\mathrm{Concat}(\mathrm{head}_1, \ldots, \mathrm{head}_h)W^O
+\end{equation}
+
+\begin{equation}
+\label{eq:attention-head}
+\mathrm{head}_i =
+\mathrm{Attention}(QW_i^Q, KW_i^K, VW_i^V)
+\end{equation}
+
+Pada Persamaan \ref{eq:multi-head-attention} dan \ref{eq:attention-head}, $h$ menunjukkan jumlah \textit{attention head}, sedangkan $W_i^Q$, $W_i^K$, $W_i^V$, dan $W^O$ merupakan matriks bobot yang dipelajari selama proses pelatihan.
+
+LLM umumnya dilatih menggunakan objektif prediksi token berikutnya atau \textit{next-token prediction}. Jika diberikan urutan token $x_1, x_2, \ldots, x_t$, model mempelajari probabilitas token berikutnya $x_{t+1}$ berdasarkan konteks sebelumnya. Secara sederhana, objektif tersebut dapat dituliskan sebagai berikut:
+
+\begin{equation}
+\label{eq:next-token-prediction}
+P(x_{t+1} \mid x_1, x_2, \ldots, x_t)
+\end{equation}
+
+Pada tahap inferensi, model menghasilkan token secara autoregresif, yaitu token yang dihasilkan pada langkah sebelumnya digunakan kembali sebagai bagian dari konteks untuk menghasilkan token berikutnya. Proses ini memungkinkan LLM menghasilkan jawaban dalam bentuk teks yang koheren.
+
+Meskipun LLM memiliki kemampuan generatif yang kuat, model ini memiliki keterbatasan karena pengetahuan yang digunakan berasal dari parameter hasil pelatihan. Pengetahuan tersebut bersifat statis dan tidak selalu sesuai dengan informasi lokal, terbaru, atau spesifik terhadap dokumen tertentu. Akibatnya, model dapat menghasilkan jawaban yang tidak sesuai fakta, tidak relevan, atau tidak dapat diverifikasi. Fenomena ini dikenal sebagai \textit{hallucination} \cite{ji2023surveyhallucination}. Oleh karena itu, sistem \textit{question answering} berbasis LLM membutuhkan mekanisme tambahan agar jawaban yang dihasilkan dapat diarahkan pada sumber pengetahuan yang lebih spesifik dan dapat ditelusuri.
+
+
+\subsection{Tokenisasi, Batas Konteks, dan Generasi Teks}
+\label{sec:tokenisasi-generasi}
+
+Sebelum diproses oleh model bahasa, teks diubah menjadi unit-unit diskret yang disebut token. Token dapat berupa kata, bagian kata, karakter, atau simbol, bergantung pada tokenizer yang digunakan. Tokenizer memetakan teks menjadi deretan indeks numerik yang dapat diterima oleh model. Oleh karena itu, panjang teks dalam karakter atau kata tidak selalu sama dengan panjang teks dalam token.
+
+Setiap model memiliki batas panjang masukan yang menentukan jumlah maksimum token yang dapat diproses dalam satu inferensi. Apabila gabungan instruksi, pertanyaan, dan konteks dokumen melebihi batas tersebut, masukan perlu dipotong melalui mekanisme \textit{truncation}. Pemotongan memungkinkan masukan tetap sesuai dengan kapasitas model, tetapi berpotensi menghilangkan informasi pada bagian yang terpotong \cite{huggingface2026tokenizer}. Dalam sistem RAG, ukuran chunk, jumlah konteks hasil retrieval, dan batas token masukan perlu disusun secara konsisten agar informasi penting tetap masuk ke dalam prompt.
+
+Panjang keluaran dapat dikendalikan menggunakan parameter \textit{maximum new tokens}. Parameter ini membatasi jumlah token baru yang dihasilkan di luar token pada prompt \cite{huggingface2026generation}. Karena model menghasilkan teks secara autoregresif, semakin banyak token keluaran, semakin banyak langkah inferensi yang diperlukan.
+
+Pemilihan token berikutnya dapat dilakukan melalui beberapa strategi decoding. Pada \textit{greedy decoding}, model memilih token dengan probabilitas tertinggi pada setiap langkah:
+
+\begin{equation}
+\label{eq:greedy-decoding}
+\hat{x}_{t+1}
+=
+\operatorname*{arg\,max}_{x}
+P(x\mid x_1,\ldots,x_t)
+\end{equation}
+
+Strategi ini bersifat deterministik untuk kondisi inferensi yang sama. Sebaliknya, strategi sampling memilih token berdasarkan distribusi probabilitas dan dapat menghasilkan keluaran yang bervariasi. Dalam eksperimen komparatif, generasi deterministik membantu mengurangi variasi yang tidak berasal dari konfigurasi model yang dibandingkan.
+
+Model autoregresif juga dapat menggunakan \textit{Key-Value cache} atau KV cache. KV cache menyimpan representasi \textit{key} dan \textit{value} dari token yang telah diproses agar tidak dihitung ulang pada setiap langkah generasi \cite{huggingface2026kvcache}. Penggunaan cache dapat mempercepat generasi, tetapi menambah kebutuhan memori. Besarnya KV cache dipengaruhi oleh panjang konteks, jumlah token keluaran, jumlah layer, struktur attention, dimensi representasi, dan jenis data yang digunakan.
+
+\subsection{Multimodal Language Model}
+\label{sec:multimodal-language-model}
+
+\textit{Multimodal Language Model} merupakan pengembangan dari LLM yang tidak hanya memproses teks, tetapi juga mampu menerima dan memahami modalitas lain, seperti citra, audio, atau video. Model ini memungkinkan sistem memanfaatkan informasi lintas modalitas untuk menghasilkan respons yang lebih kontekstual. Dalam penelitian ini, modalitas yang digunakan mencakup teks, citra, dan audio.
+
+Secara umum, model bahasa multimodal dibangun dengan menghubungkan encoder khusus modalitas tertentu dengan model bahasa. Pada model \textit{vision-language}, citra diproses oleh encoder visual untuk menghasilkan representasi visual. Representasi tersebut kemudian disejajarkan dengan ruang representasi bahasa agar dapat dipahami oleh LLM. Pada model \textit{audio-language}, sinyal audio diproses oleh encoder audio untuk menghasilkan representasi suara yang kemudian dihubungkan dengan model bahasa. Proses penyelarasan ini dikenal sebagai \textit{multimodal alignment}, yaitu proses yang memungkinkan model memahami hubungan semantik antara teks dan modalitas lain \cite{10.1093/nsr/nwae403}.
+
+Dalam konteks input citra, model \textit{vision-language} dapat digunakan untuk mengenali objek, teks visual, tampilan antarmuka, aktivitas, atau struktur visual pada gambar. Keluaran model dapat berupa deskripsi gambar, jawaban atas pertanyaan terkait gambar, atau konteks visual dalam bentuk teks. Dalam konteks input audio, model \textit{audio-language} dapat digunakan untuk memahami ucapan, menghasilkan transkripsi, merangkum isi audio, atau menjawab pertanyaan berdasarkan isi audio.
+
+Pada penelitian ini, kemampuan multimodal digunakan untuk mendukung sistem \textit{question answering} yang mampu menerima masukan berupa teks, citra, dan audio. Namun, integrasi multimodal dilakukan secara modular. Citra dan audio diproses oleh model khusus untuk menghasilkan konteks tekstual, kemudian konteks tersebut digabungkan dengan pertanyaan pengguna dan konteks dokumen hasil retrieval. Dengan pendekatan ini, sistem dapat mempertimbangkan informasi visual dan audio tanpa harus membangun indeks multimodal berbasis citra atau audio. Integrasi tersebut dapat dipandang sebagai \textit{late fusion} pada tingkat prompt karena keluaran dari pemroses modalitas digabungkan setelah informasi visual atau audio direpresentasikan dalam bentuk bahasa. Pada skenario non-retrieval, model multimodal menghasilkan keluaran berdasarkan media yang diberikan. Pada skenario RAG, informasi multimodal digunakan bersama pertanyaan dan konteks dokumen untuk membentuk jawaban akhir.
+
+\subsection{Sistem Question Answering}
+\label{sec:question-answering}
+
+Sistem \textit{Question Answering} (QA) merupakan sistem yang dirancang untuk menjawab pertanyaan pengguna dalam bahasa alami. Berbeda dengan sistem pencarian dokumen yang biasanya mengembalikan daftar dokumen atau tautan, sistem QA berupaya memberikan jawaban langsung terhadap pertanyaan yang diberikan. Sistem QA dapat dibedakan menjadi \textit{open-domain question answering} dan \textit{closed-domain question answering}.
+
+Pada \textit{open-domain question answering}, sistem dapat menjawab pertanyaan dari berbagai topik dengan cakupan pengetahuan yang luas. Sebaliknya, pada \textit{closed-domain question answering}, sistem menjawab pertanyaan berdasarkan cakupan sumber pengetahuan tertentu, seperti dokumen institusi, dokumen layanan, panduan teknis, atau korpus khusus. Penelitian ini menggunakan pendekatan \textit{closed-domain question answering} karena jawaban diarahkan agar sesuai dengan dokumen sumber yang dimasukkan ke dalam basis pengetahuan.
+
+Secara umum, sistem QA berbasis dokumen dapat dipandang sebagai fungsi yang memetakan pertanyaan pengguna $x$ dan himpunan dokumen sumber $D$ menjadi jawaban $y$. Hubungan tersebut dapat dituliskan sebagai berikut:
+
+\begin{equation}
+\label{eq:qa-function}
+y = f(x, D)
+\end{equation}
+
+Pada sistem QA berbasis LLM tanpa retrieval, model dapat menghasilkan jawaban hanya berdasarkan parameter internalnya. Namun, pendekatan tersebut kurang sesuai untuk informasi institusi yang spesifik, dinamis, dan harus mengacu pada dokumen tertentu. Oleh karena itu, pendekatan RAG digunakan agar fungsi penjawaban tidak hanya bergantung pada model generatif, tetapi juga pada konteks dokumen yang relevan.
+
+Dalam penelitian ini, sistem QA dikembangkan untuk mendukung beberapa skenario masukan, yaitu teks, citra, audio, teks-citra, dan teks-audio. Skenario berbasis RAG digunakan untuk mengevaluasi kemampuan sistem menjawab pertanyaan berdasarkan konteks dokumen, sedangkan skenario non-retrieval multimodal digunakan untuk mengevaluasi kemampuan model dalam memahami citra dan audio secara terpisah.
+
+\subsection{Retrieval-Augmented Generation (RAG)}
+\label{sec:retrieval-augmented-generation}
+
+\textit{Retrieval-Augmented Generation} (RAG) merupakan pendekatan yang menggabungkan mekanisme pencarian informasi atau \textit{retrieval} dengan kemampuan generatif model bahasa. RAG diperkenalkan sebagai pendekatan yang memungkinkan model generatif menggunakan dokumen eksternal sebagai sumber pengetahuan tambahan \cite{NEURIPS2020_6b493230}. Dengan demikian, jawaban yang dihasilkan tidak hanya bergantung pada pengetahuan internal model, tetapi juga pada konteks dokumen yang diambil dari basis pengetahuan.
+
+Secara umum, RAG terdiri dari dua tahap utama, yaitu tahap \textit{retrieval} dan tahap \textit{generation}. Pada tahap \textit{retrieval}, pertanyaan pengguna diubah menjadi representasi vektor, kemudian dibandingkan dengan representasi vektor dari potongan dokumen. Sistem mengambil beberapa potongan dokumen yang memiliki kemiripan tertinggi terhadap pertanyaan. Pada tahap \textit{generation}, potongan dokumen tersebut digabungkan dengan pertanyaan pengguna dan diberikan kepada LLM untuk menghasilkan jawaban akhir.
+
+Jika $x$ menyatakan pertanyaan pengguna dan $D=\{d_1,d_2,\ldots,d_n\}$ menyatakan kumpulan potongan dokumen dalam basis pengetahuan, maka proses retrieval bertujuan memilih himpunan konteks $C_k$ yang terdiri dari $k$ potongan dokumen paling relevan:
+
+\begin{equation}
+\label{eq:retrieval-context}
+C_k = \mathrm{TopK}(x, D)
+\end{equation}
+
+Setelah konteks diperoleh, jawaban dihasilkan oleh model generatif $M_\theta$ berdasarkan pertanyaan $x$ dan konteks $C_k$:
+
+\begin{equation}
+\label{eq:rag-generation}
+\hat{y} = M_\theta(x, C_k)
+\end{equation}
+
+Pada implementasi praktis, konteks $C_k$ tidak diberikan sebagai variabel terpisah, tetapi disusun ke dalam sebuah prompt bersama instruksi dan pertanyaan pengguna. Jika $I$ menyatakan instruksi sistem, $m$ menyatakan konteks multimodal yang berasal dari citra atau audio, maka prompt dapat dirumuskan secara konseptual sebagai berikut:
+
+\begin{equation}
+\label{eq:prompt-assembly}
+P = \mathrm{Concat}(I, C_k, m, x)
+\end{equation}
+
+Kemudian jawaban akhir diperoleh melalui:
+
+\begin{equation}
+\label{eq:final-generation}
+\hat{y} = M_\theta(P)
+\end{equation}
+
+Pada penelitian ini, RAG digunakan pada skenario \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG}. Pada skenario \textit{text-only RAG}, sistem menggunakan pertanyaan teks dan konteks dokumen hasil retrieval. Pada skenario \textit{text-image RAG}, konteks visual dari citra ditambahkan ke dalam prompt. Pada skenario \textit{text-audio RAG}, konteks audio ditambahkan ke dalam prompt. Dengan demikian, RAG menjadi mekanisme utama untuk menjaga agar jawaban tetap terikat pada dokumen sumber, sedangkan input citra dan audio berperan sebagai konteks tambahan.
+
+
+\subsubsection{Top-K Retrieval dan Relevance Gating}
+\label{subsec:topk-gating}
+
+\textit{Top-k retrieval} memilih $k$ konteks dengan skor tertinggi. Nilai $k$ yang terlalu kecil dapat menyebabkan informasi penting tidak ikut diambil, sedangkan nilai $k$ yang terlalu besar dapat memasukkan konteks yang kurang relevan dan menambah panjang prompt.
+
+Selain Top-$k$, sistem dapat menggunakan ambang relevansi atau \textit{similarity threshold}. Jika skor konteks terbaik berada di bawah ambang $\tau$, konteks dapat dinilai tidak cukup meyakinkan untuk digunakan. Mekanisme tersebut dapat dituliskan sebagai:
+
+\begin{equation}
+\label{eq:relevance-gating}
+g(x)=
+\begin{cases}
+1, & \text{jika } s_{\max}\geq\tau \\
+0, & \text{jika } s_{\max}<\tau
+\end{cases}
+\end{equation}
+
+Pada Persamaan \ref{eq:relevance-gating}, $s_{\max}$ merupakan skor konteks terbaik. Jika $g(x)=1$, konteks dianggap cukup relevan. Jika $g(x)=0$, sistem dapat menggunakan respons fallback atau jalur penjawaban lain. Gating mengurangi risiko penggunaan konteks yang tidak sesuai, tetapi ambang yang terlalu tinggi dapat menolak konteks yang sebenarnya bermanfaat. Oleh karena itu, nilai ambang merupakan parameter implementasi yang perlu ditetapkan dan digunakan secara konsisten.
+
+\subsection{Model Qwen}
+\label{sec:model-qwen}
+
+Qwen merupakan keluarga model bahasa yang dikembangkan untuk berbagai kebutuhan pemrosesan bahasa dan multimodal. Dalam penelitian ini, model Qwen digunakan sebagai komponen utama dalam sistem karena memiliki varian yang mendukung pemrosesan teks, citra, dan audio. Pendekatan ini sesuai dengan rancangan sistem yang menggunakan arsitektur modular.
+
+\subsubsection{Qwen2.5 untuk Pemrosesan Teks}
+\label{subsec:qwen25}
+
+Qwen2.5 merupakan model bahasa yang dikembangkan untuk memahami instruksi dan menghasilkan jawaban berbasis teks. Model ini digunakan sebagai model generatif utama pada sistem yang dikembangkan. Pada skenario berbasis RAG, Qwen2.5 menerima prompt yang berisi instruksi, pertanyaan pengguna, konteks hasil retrieval, dan jika tersedia, konteks tambahan dari citra atau audio. Model kemudian menghasilkan jawaban akhir berdasarkan prompt tersebut \cite{yang2024qwen25}.
+
+Pemilihan Qwen2.5-1.5B-Instruct dalam penelitian ini berkaitan dengan kebutuhan sistem yang mempertimbangkan keterbatasan sumber daya komputasi. Model dengan ukuran yang lebih kecil dibandingkan model LLM berparameter besar dapat lebih memungkinkan untuk dijalankan pada lingkungan lokal atau terbatas, meskipun tetap perlu dievaluasi dari sisi kualitas jawaban.
+
+\subsubsection{Qwen2-VL untuk Pemrosesan Citra}
+\label{subsec:qwen2vl}
+
+Qwen2-VL merupakan varian \textit{vision-language} dari keluarga Qwen yang dirancang untuk memproses input teks dan citra. Model ini mendukung pemahaman visual terhadap gambar dengan resolusi beragam dan dapat digunakan untuk menjawab pertanyaan berbasis citra, mendeskripsikan gambar, atau mengekstraksi informasi visual tertentu. Qwen2-VL juga menggunakan pendekatan \textit{Multimodal Rotary Position Embedding} (MRoPE) untuk membantu model memahami posisi dan struktur visual pada gambar \cite{wang2024qwen2vlenhancingvisionlanguagemodels}.
+
+Dalam penelitian ini, Qwen2-VL digunakan pada skenario \textit{image-only} dan \textit{text-image RAG}. Pada skenario \textit{image-only}, model digunakan untuk mengevaluasi kemampuan pemahaman citra tanpa retrieval dokumen. Pada skenario \textit{text-image RAG}, hasil pemrosesan citra digunakan sebagai konteks visual yang digabungkan dengan pertanyaan pengguna dan konteks dokumen.
+
+\subsubsection{Qwen2-Audio untuk Pemrosesan Audio}
+\label{subsec:qwen2audio}
+
+Qwen2-Audio merupakan model audio-language yang dirancang untuk menerima input audio dan menghasilkan keluaran berbasis bahasa alami. Model ini dapat digunakan untuk memahami isi audio, melakukan transkripsi, merangkum informasi audio, atau menjawab pertanyaan berdasarkan sinyal suara \cite{chu2024qwen2audiotechnicalreport}.
+
+Dalam penelitian ini, Qwen2-Audio digunakan pada skenario \textit{audio-only} dan \textit{text-audio RAG}. Pada skenario \textit{audio-only}, model dievaluasi berdasarkan kedekatan semantik antara keluaran model dan referensi. Pada skenario \textit{text-audio RAG}, keluaran dari model audio digunakan sebagai konteks tambahan dalam proses penjawaban berbasis RAG.
+
+
+\subsection{Preprocessing Data}
+\label{sec:preprocessing-data}
+
+Preprocessing merupakan tahap penyiapan data sebelum digunakan oleh model atau indeks vektor. Tujuannya adalah menyeragamkan format masukan, mengurangi artefak, dan memastikan setiap modalitas sesuai dengan kebutuhan komponen pemrosesnya. Preprocessing yang tidak tepat dapat menurunkan kualitas embedding, retrieval, dan keluaran model.
+
+\subsubsection{Preprocessing Dokumen Teks}
+\label{subsec:preprocessing-teks}
+
+Dokumen PDF, TXT, dan MD perlu diubah menjadi teks sebelum diindeks. Pada dokumen PDF, susunan visual halaman tidak selalu sama dengan urutan teks hasil ekstraksi. Artefak yang dapat muncul antara lain kata yang terpotong pada pergantian baris, spasi berlebih, karakter tidak terlihat, baris yang menempel, dan bagian dokumen yang tidak informatif.
+
+Preprocessing teks dapat mencakup normalisasi karakter, penyatuan baris, perbaikan kata terpotong, normalisasi spasi, dan penyaringan bagian yang terlalu pendek atau berisi noise. Hasil preprocessing digunakan sebagai masukan proses chunking. Pembersihan perlu dilakukan secara hati-hati karena transformasi yang terlalu agresif dapat mengubah makna atau menggabungkan token yang seharusnya terpisah.
+
+\subsubsection{Preprocessing Citra}
+\label{subsec:preprocessing-citra}
+
+Model \textit{vision-language} menggunakan processor untuk mengubah citra menjadi tensor visual. Tahap ini dapat mencakup pembacaan format, konversi ruang warna, penyesuaian ukuran, dan pembatasan jumlah piksel. Resolusi yang lebih tinggi dapat membantu pembacaan teks kecil, tetapi meningkatkan jumlah token visual, kebutuhan memori, dan waktu pemrosesan. Sebaliknya, resolusi yang terlalu rendah dapat menghilangkan detail penting.
+
+\subsubsection{Preprocessing Audio}
+\label{subsec:preprocessing-audio}
+
+Model audio memerlukan sinyal pada sampling rate tertentu. Oleh karena itu, audio dapat melalui decoding, konversi menjadi satu kanal, dan resampling. Apabila durasi dibatasi, bagian audio di luar batas akan dipotong. Pemotongan mengurangi kebutuhan komputasi, tetapi dapat menghilangkan informasi apabila bagian relevan berada setelah batas durasi. Kualitas rekaman, noise, volume, pelafalan, dan panjang audio juga dapat memengaruhi keluaran model.
+
+\subsection{Embedding Teks dan Representasi Semantik}
+\label{sec:embedding-teks}
+
+Embedding teks merupakan representasi numerik dari teks dalam bentuk vektor berdimensi tetap. Dalam retrieval semantik, embedding digunakan untuk membandingkan pertanyaan dengan potongan dokumen berdasarkan kedekatan representasi, bukan hanya kecocokan kata secara literal.
+
+Jika $f_e$ menyatakan model embedding, teks $t$ dipetakan menjadi vektor $\mathbf{e}$:
+
+\begin{equation}
+\label{eq:text-embedding}
+\mathbf{e}=f_e(t)
+\end{equation}
+
+Penelitian ini menggunakan \textit{all-MiniLM-L6-v2}. Model tersebut memetakan kalimat dan paragraf ke ruang vektor padat berdimensi 384 serta dapat digunakan untuk pencarian semantik \cite{reimers2019sentencebert,sbert2026minilm}. Embedding digunakan pada saat membangun indeks dokumen dan membentuk embedding query.
+
+Kemiripan dua vektor dapat dihitung menggunakan \textit{cosine similarity}:
+
+\begin{equation}
+\label{eq:cosine-similarity}
+\mathrm{cosine}(\mathbf{q},\mathbf{d}_i)
+=
+\frac{\mathbf{q}\cdot\mathbf{d}_i}
+{\|\mathbf{q}\|_2\|\mathbf{d}_i\|_2}
+\end{equation}
+
+Jika kedua vektor dinormalisasi sehingga memiliki norma satu:
+
+\begin{equation}
+\label{eq:l2-normalization}
+\|\mathbf{q}\|_2=\|\mathbf{d}_i\|_2=1
+\end{equation}
+
+maka cosine similarity sama dengan inner product:
+
+\begin{equation}
+\label{eq:cosine-inner-product}
+\mathrm{cosine}(\mathbf{q},\mathbf{d}_i)
+=
+\mathbf{q}^{T}\mathbf{d}_i
+\end{equation}
+
+Normalisasi tersebut memungkinkan indeks berbasis inner product digunakan untuk pencarian cosine similarity.
+
+\subsection{FAISS sebagai Indeks Vektor}
+\label{sec:faiss-vector-index}
+
+FAISS atau \textit{Facebook AI Similarity Search} merupakan pustaka untuk pencarian kemiripan dan pengelompokan vektor padat \cite{douze2024faiss}. Dalam sistem RAG, FAISS menyimpan embedding chunk dokumen dan mencari vektor yang paling dekat dengan embedding query.
+
+Jika basis pengetahuan terdiri atas embedding $\mathbf{D}=\{\mathbf{d}_1,\mathbf{d}_2,\ldots,\mathbf{d}_n\}$ dan query direpresentasikan sebagai $\mathbf{q}$, retrieval memilih $k$ dokumen dengan skor tertinggi:
+
+\begin{equation}
+\label{eq:topk-retrieval}
+\mathrm{TopK}(\mathbf{q})
+=
+\left\{
+d_i\mid i\in\operatorname{argsort}_{k}
+\left(\mathrm{sim}(\mathbf{q},\mathbf{d}_i)\right)
+\right\}
+\end{equation}
+
+FAISS menyediakan beberapa jenis indeks. \texttt{IndexFlatIP} melakukan pencarian exact inner product tanpa kompresi indeks. Jika seluruh vektor telah dinormalisasi, inner product ekuivalen dengan cosine similarity \cite{faiss2024metrictype}. Pendekatan exact search sesuai ketika ukuran basis pengetahuan masih dapat ditangani dalam memori dan hasil tanpa aproksimasi dibutuhkan.
+
+Selain vektor, sistem menyimpan metadata setiap chunk, seperti nama sumber, nomor chunk, dan teks. Metadata menghubungkan hasil pencarian vektor dengan isi dokumen yang diberikan kepada model generatif dan mendukung keterlacakan sumber konteks.
+
+\subsection{Chunking Dokumen}
+\label{sec:chunking-dokumen}
+
+\textit{Chunking} merupakan proses membagi dokumen panjang menjadi potongan-potongan teks yang lebih kecil. Proses ini penting dalam sistem RAG karena dokumen sumber dapat memiliki panjang yang melebihi batas konteks model. Selain itu, retrieval terhadap seluruh dokumen kurang efisien dan dapat menghasilkan konteks yang terlalu luas. Dengan membagi dokumen menjadi chunk, sistem dapat melakukan retrieval pada unit informasi yang lebih spesifik.
+
+Secara konseptual, dokumen $D$ dapat dipotong menjadi sejumlah chunk sebagai berikut:
+
+\begin{equation}
+\label{eq:chunking}
+D = \{c_1, c_2, \ldots, c_n\}
+\end{equation}
+
+Setiap chunk $c_i$ kemudian diubah menjadi embedding dan dimasukkan ke indeks vektor. Kualitas chunk berpengaruh langsung terhadap kualitas retrieval. Chunk yang terlalu pendek dapat kehilangan konteks penting, sedangkan chunk yang terlalu panjang dapat membawa informasi yang tidak relevan terhadap query. Oleh karena itu, strategi chunking perlu menjaga keseimbangan antara kelengkapan konteks dan ketepatan informasi \cite{bhat2025rethinkingchunksize}.
+
+\subsubsection{Structure-Aware Fixed-Size Chunking with Overlap}
+\label{subsec:fixed-size-chunking}
+
+\textit{Fixed-size chunking} merupakan metode pemotongan dokumen berdasarkan ukuran tetap, misalnya jumlah karakter atau jumlah token tertentu. Pada metode ini, dokumen dipotong menjadi beberapa bagian dengan panjang maksimum $L$. Agar informasi pada batas antar-chunk tidak hilang, digunakan overlap sebesar $O$. Jika $s_i$ menyatakan indeks awal chunk ke-$i$, maka indeks awal chunk berikutnya dapat dituliskan sebagai:
+
+\begin{equation}
+\label{eq:chunk-step}
+s_{i+1} = s_i + (L - O)
+\end{equation}
+
+Pada Persamaan \ref{eq:chunk-step}, $L$ menyatakan ukuran maksimum chunk, sedangkan $O$ menyatakan panjang overlap. Semakin besar overlap, semakin besar kemungkinan konteks pada batas pemotongan tetap terbawa ke chunk berikutnya. Namun, overlap yang terlalu besar dapat meningkatkan jumlah chunk dan memperbesar biaya embedding serta retrieval.
+
+Pada pendekatan 	extit{structure-aware}, batas paragraf dipertahankan apabila memungkinkan. Paragraf yang melebihi ukuran maksimum dipotong lebih lanjut. Dengan demikian, metode tetap memiliki kontrol ukuran sekaligus berupaya mengurangi pemotongan pada batas struktur dokumen. Overlap yang lebih besar dapat menjaga kesinambungan konteks, tetapi meningkatkan redundansi, jumlah chunk, ukuran indeks, dan biaya retrieval.
+
+\subsubsection{Recursive Chunking}
+\label{subsec:recursive-chunking}
+
+\textit{Recursive chunking} merupakan metode pemotongan dokumen yang menggunakan separator secara bertingkat. Metode ini berusaha memotong teks berdasarkan struktur yang lebih besar terlebih dahulu, seperti paragraf atau baris baru. Jika potongan masih terlalu panjang, pemotongan dilanjutkan menggunakan separator yang lebih kecil, seperti kalimat, tanda baca, spasi, hingga karakter.
+
+Secara konseptual, recursive chunking menggunakan daftar separator:
+
+\begin{equation}
+\label{eq:recursive-separator}
+S = \{s_1, s_2, \ldots, s_m\}
+\end{equation}
+
+Pemotongan dimulai dari separator $s_1$. Jika hasil potongan masih lebih panjang dari batas chunk, maka metode berlanjut ke separator $s_2$, dan seterusnya. Pendekatan ini bertujuan menghasilkan chunk yang lebih menjaga struktur semantik dokumen dibandingkan pemotongan berbasis ukuran murni. Penelitian terkait menunjukkan bahwa perbedaan metode chunking dapat memengaruhi kualitas retrieval dan performa sistem RAG \cite{taiwo2026evaluatingchunking}.
+
+Dalam penelitian ini, perbandingan strategi chunking dilakukan pada skenario berbasis RAG. Skenario \textit{image-only} dan \textit{audio-only} tidak menggunakan chunking karena tidak melibatkan retrieval dokumen.
+
+\subsection{Konfigurasi Representasi Numerik Model}
+\label{sec:representasi-numerik-model}
+
+Representasi numerik menentukan jumlah bit dan karakteristik nilai yang digunakan untuk menyimpan atau menghitung parameter model. Penggunaan representasi berbeda memengaruhi kebutuhan memori, ketelitian numerik, dukungan kernel, dan performa inferensi.
+
+\subsubsection{Floating-Point 32-bit}
+\label{subsec:fp32}
+
+FP32 menggunakan representasi floating-point 32-bit. Representasi ini menyediakan rentang dan presisi lebih tinggi dibandingkan FP16, tetapi membutuhkan memori parameter lebih besar. FP32 digunakan sebagai konfigurasi presisi penuh dalam pengujian.
+
+Pada GPU NVIDIA tertentu, operasi yang menerima tensor FP32 dapat menggunakan TensorFloat-32 atau TF32 untuk mempercepat perkalian matriks dan konvolusi. TF32 tetap menerima dan menghasilkan tensor FP32, tetapi menggunakan ketelitian mantissa lebih rendah pada operasi internal \cite{pytorch2026tf32}. Oleh karena itu, pengujian FP32 perlu membedakan operasi FP32 penuh dari operasi FP32 yang diakselerasi melalui TF32.
+
+\subsubsection{Floating-Point 16-bit}
+\label{subsec:fp16}
+
+FP16 menggunakan representasi floating-point 16-bit. Secara teoritis, bobot FP16 membutuhkan setengah kapasitas penyimpanan bobot FP32. Pada GPU yang mendukung operasi half precision, FP16 dapat mengurangi perpindahan data dan memanfaatkan kernel yang dioptimalkan. Namun, performa aktual tetap dipengaruhi arsitektur GPU, bentuk tensor, panjang urutan, dan implementasi pustaka.
+
+\subsubsection{Kuantisasi 4-bit NormalFloat}
+\label{subsec:nf4}
+
+Kuantisasi merupakan teknik representasi parameter menggunakan jumlah bit lebih rendah. Tujuan utamanya adalah mengurangi kebutuhan memori bobot dan memungkinkan model dimuat pada perangkat dengan kapasitas lebih terbatas. Kebutuhan memori teoritis bobot dapat diperkirakan sebagai:
+
+\begin{equation}
+\label{eq:model-weight-memory}
+M_{\mathrm{weight}}
+\approx
+\frac{N\times b}{8}
+\end{equation}
+
+Pada Persamaan \ref{eq:model-weight-memory}, $N$ menyatakan jumlah parameter dan $b$ jumlah bit per parameter. Persamaan ini hanya memperkirakan penyimpanan bobot dan belum mencakup komponen memori lain.
+
+Kuantisasi linier generik memetakan bobot $w$ ke nilai kuantisasi $q$ menggunakan skala $s$:
+
+\begin{equation}
+\label{eq:generic-quantization}
+q=\mathrm{clip}\left(\mathrm{round}\left(\frac{w}{s}\right),q_{\min},q_{\max}\right)
+\end{equation}
+
+Bobot dapat didekuantisasi menjadi pendekatan nilai awal:
+
+\begin{equation}
+\label{eq:generic-dequantization}
+\hat{w}=s\cdot q
+\end{equation}
+
+Persamaan tersebut menjelaskan kuantisasi linier secara umum. Konfigurasi 4-bit dalam penelitian ini menggunakan \textit{NormalFloat 4} (NF4), bukan kuantisasi 4-bit linier murni. NF4 merupakan tipe data 4-bit dengan level kuantisasi yang dirancang untuk bobot dengan distribusi mendekati normal \cite{dettmers2023qlora,huggingface2026bitsandbytes}.
+
+Pada BitsAndBytes, perlu dibedakan antara \textit{storage representation} dan \textit{compute dtype}. Bobot dapat disimpan dalam NF4, sedangkan operasi komputasi dilakukan menggunakan tipe data lebih tinggi, seperti FP16. Sebelum digunakan dalam operasi matriks, bobot 4-bit didekuantisasi menuju jenis data komputasi. Dengan demikian, istilah model 4-bit tidak berarti seluruh operasi aritmetika dijalankan secara langsung dalam 4-bit.
+
+\textit{Double quantization} atau \textit{nested quantization} mengkuantisasi kembali konstanta kuantisasi yang digunakan untuk merepresentasikan bobot terkuantisasi. Teknik ini mengurangi overhead penyimpanan informasi skala \cite{dettmers2023qlora,huggingface2026bitsandbytes}. Penghematan tersebut tidak menghapus kebutuhan aktivasi, KV cache, buffer, dan komponen runtime.
+
+\subsubsection{Hubungan Kuantisasi dan Latency}
+\label{subsec:kuantisasi-latency}
+
+Dokumentasi pustaka kuantisasi menyatakan bahwa representasi berpresisi rendah dapat mengurangi jejak memori dan berpotensi mempercepat inferensi \cite{huggingface2026quantization,huggingface2026bitsandbytes}. Akan tetapi, percepatan tidak selalu terjadi pada setiap model dan perangkat.
+
+Latency model terkuantisasi merupakan hasil interaksi pengurangan bandwidth memori, overhead dekuantisasi, jenis data komputasi, efisiensi kernel, ukuran model, panjang masukan, jumlah token keluaran, batch size, dan karakteristik GPU. Jika penghematan transfer memori lebih dominan, model terkuantisasi dapat lebih cepat. Jika overhead dekuantisasi dan pemanggilan kernel lebih dominan, NF4 dapat memiliki latency lebih tinggi daripada FP16 atau FP32. Oleh karena itu, manfaat yang dapat diasumsikan langsung dari penurunan bit adalah pengurangan penyimpanan bobot, sedangkan dampak terhadap latency harus diukur secara empiris.
+
+\subsection{Kebutuhan Memori GPU}
+\label{sec:memori-gpu}
+
+Kebutuhan memori GPU pada inferensi tidak hanya berasal dari bobot model. Secara konseptual, total kebutuhan memori dapat ditulis sebagai:
+
+\begin{equation}
+\label{eq:gpu-memory-components}
+M_{\mathrm{GPU}}
+=
+M_{\mathrm{weight}}
++M_{\mathrm{activation}}
++M_{\mathrm{KV}}
++M_{\mathrm{input}}
++M_{\mathrm{workspace}}
++M_{\mathrm{allocator}}
++M_{\mathrm{runtime}}
+\end{equation}
+
+$M_{\mathrm{weight}}$ merupakan memori bobot, $M_{\mathrm{activation}}$ aktivasi antara, $M_{\mathrm{KV}}$ KV cache, $M_{\mathrm{input}}$ tensor input, $M_{\mathrm{workspace}}$ buffer kernel, $M_{\mathrm{allocator}}$ memori yang dikelola caching allocator, dan $M_{\mathrm{runtime}}$ konteks CUDA serta pustaka pendukung. Karena itu, penurunan bobot dari 32-bit menjadi 4-bit tidak menjamin total VRAM berkurang tepat delapan kali.
+
+PyTorch membedakan memori dialokasikan dan dicadangkan. \textit{Memory allocated} adalah memori yang sedang ditempati tensor, sedangkan \textit{memory reserved} merupakan memori yang dikelola caching allocator. \textit{Peak memory allocated} mencatat puncak memori tensor, sedangkan \textit{peak memory reserved} mencatat puncak memori yang dikelola allocator \cite{pytorch2026maxmemoryallocated,pytorch2026maxmemoryreserved}.
+
+Nilai pada alat pemantauan tingkat proses dapat berbeda dari statistik allocator PyTorch karena dapat mencakup konteks CUDA dan alokasi di luar allocator. Oleh karena itu, instrumen dan jenis metrik memori perlu disebutkan secara jelas. Kebutuhan memori GPU juga berbeda dari \textit{GPU utilization}. Memori menunjukkan kapasitas yang digunakan, sedangkan utilization menunjukkan tingkat aktivitas komputasi dalam interval pemantauan.
+
+\subsection{Latency dan Pengukuran Waktu Inferensi}
+\label{sec:latency-inferensi}
+
+Latency merupakan waktu yang dibutuhkan sistem untuk memproses input hingga menghasilkan keluaran:
+
+\begin{equation}
+\label{eq:latency}
+L=t_{\mathrm{end}}-t_{\mathrm{start}}
+\end{equation}
+
+Rata-rata latency untuk $n$ pengujian dihitung sebagai:
+
+\begin{equation}
+\label{eq:mean-latency}
+\overline{L}=\frac{1}{n}\sum_{i=1}^{n}L_i
+\end{equation}
+
+Cakupan latency perlu didefinisikan. \textit{Cold-start latency} mencakup pemuatan model dan inisialisasi sebelum inferensi. \textit{Warm inference latency} diukur ketika model telah dimuat. \textit{End-to-end latency} dapat mencakup preprocessing, embedding query, retrieval, pembentukan prompt, inferensi multimodal, generasi, dan decoding.
+
+Operasi CUDA umumnya berjalan asinkron terhadap CPU. Pemanggilan fungsi dapat kembali sebelum seluruh pekerjaan GPU selesai. Oleh karena itu, pengukuran dengan waktu CPU perlu melakukan sinkronisasi agar $t_{\mathrm{end}}$ dicatat setelah pekerjaan GPU selesai \cite{pytorch2026cuda,pytorch2026synchronize}. CUDA event juga dapat digunakan untuk mengukur durasi operasi GPU.
+
+Inferensi pertama dapat mengandung overhead pemuatan model, alokasi awal, inisialisasi kernel, dan pembentukan cache. Warm-up digunakan untuk memisahkan overhead awal dari inferensi berulang. Perlakuan warm-up harus konsisten pada seluruh konfigurasi.
+
+Latency dipengaruhi ukuran model, representasi numerik, panjang prompt, jumlah token keluaran, resolusi citra, durasi audio, batch size, penggunaan cache, retrieval, dan pemindahan model. Perbandingan latency memerlukan standardisasi input, batas token, perangkat, dan prosedur pengukuran.
+
+\subsection{Metrik Evaluasi Sistem}
+\label{sec:metrik-evaluasi-sistem}
+
+Evaluasi sistem dilakukan untuk mengukur kualitas jawaban, kualitas retrieval, kemampuan pemrosesan multimodal, latency, dan kebutuhan memori GPU. Metrik disesuaikan dengan karakteristik skenario. Skenario berbasis RAG menggunakan BLEU, ROUGE-L, \textit{context precision}, \textit{context recall}, dan latency. Skenario \textit{image-only} dan \textit{audio-only} menggunakan cosine similarity dan latency. Profiling memori GPU digunakan untuk membandingkan kebutuhan sumber daya antarkonfigurasi representasi numerik.
+
+\subsubsection{BLEU}
+\label{subsec:bleu}
+
+BLEU atau \textit{Bilingual Evaluation Understudy} mengukur kemiripan n-gram antara kandidat dan referensi \cite{papineni2002bleu}:
+
+\begin{equation}
+\label{eq:bleu}
+\mathrm{BLEU}=BP\cdot\exp\left(\sum_{n=1}^{N}w_n\log p_n\right)
+\end{equation}
+
+$p_n$ menyatakan presisi n-gram ke-$n$, $w_n$ bobot, dan $BP$ \textit{brevity penalty}:
+
+\begin{equation}
+\label{eq:brevity-penalty}
+BP=
+\begin{cases}
+1, & c>r\\
+e^{(1-r/c)}, & c\leq r
+\end{cases}
+\end{equation}
+
+BLEU sensitif terhadap kesamaan bentuk permukaan. Jawaban yang benar secara semantik tetapi menggunakan parafrasa dapat memperoleh skor lebih rendah. Sebaliknya, kesamaan n-gram tidak dengan sendirinya menjamin kebenaran faktual.
+
+\subsubsection{ROUGE-L}
+\label{subsec:rouge-l}
+
+ROUGE-L menggunakan \textit{Longest Common Subsequence} (LCS) untuk mengukur kemiripan urutan kandidat dan referensi \cite{lin2004rouge}:
+
+\begin{equation}
+\label{eq:rouge-l-precision}
+P_{\mathrm{LCS}}=\frac{\mathrm{LCS}(X,Y)}{|X|}
+\end{equation}
+
+\begin{equation}
+\label{eq:rouge-l-recall}
+R_{\mathrm{LCS}}=\frac{\mathrm{LCS}(X,Y)}{|Y|}
+\end{equation}
+
+\begin{equation}
+\label{eq:rouge-l-f}
+F_{\mathrm{LCS}}=
+\frac{(1+\beta^2)R_{\mathrm{LCS}}P_{\mathrm{LCS}}}
+{R_{\mathrm{LCS}}+\beta^2P_{\mathrm{LCS}}}
+\end{equation}
+
+ROUGE-L menangkap kesamaan urutan lebih panjang dibandingkan kecocokan n-gram lokal. Namun, metrik ini tetap berorientasi pada kemiripan teks dan belum secara langsung mengukur grounding terhadap dokumen.
+
+\subsubsection{Context Precision}
+\label{subsec:context-precision}
+
+\textit{Context precision} mengevaluasi kemampuan retriever menempatkan konteks relevan pada urutan lebih tinggi daripada konteks tidak relevan \cite{es2024ragas,ragas2026contextprecision}:
+
+\begin{equation}
+\label{eq:context-precision}
+\mathrm{ContextPrecision}
+=
+\frac{1}{|\mathcal{R}|}
+\sum_{i=1}^{k}P@i\cdot\mathrm{rel}(c_i)
+\end{equation}
+
+Pada varian berbasis LLM, penentuan relevansi dilakukan oleh model evaluator. Skor dapat dipengaruhi kemampuan evaluator, instruksi evaluasi, panjang konteks, dan konfigurasi generasi.
+
+\subsubsection{Context Recall}
+\label{subsec:context-recall}
+
+\textit{Context recall} mengukur sejauh mana informasi penting pada jawaban referensi didukung oleh konteks yang berhasil diambil \cite{es2024ragas,ragas2026contextrecall}:
+
+\begin{equation}
+\label{eq:context-recall}
+\mathrm{ContextRecall}
+=
+\frac{|\mathcal{S}_{\mathrm{supported}}|}
+{|\mathcal{S}_{\mathrm{reference}}|}
+\end{equation}
+
+Evaluasi berbasis LLM bergantung pada model evaluator dan tidak sepenuhnya sama dengan penghitungan deterministik berbasis label manual.
+
+\subsubsection{Cosine Similarity}
+\label{subsec:cosine-evaluation}
+
+Cosine similarity digunakan untuk mengukur kedekatan semantik embedding keluaran model $\mathbf{a}$ dan referensi $\mathbf{b}$:
+
+\begin{equation}
+\label{eq:cosine-eval}
+\mathrm{CosineSimilarity}(\mathbf{a},\mathbf{b})
+=
+\frac{\mathbf{a}\cdot\mathbf{b}}
+{\|\mathbf{a}\|_2\|\mathbf{b}\|_2}
+\end{equation}
+
+Metrik ini dapat menangkap kedekatan semantik ketika susunan kata berbeda. Namun, hasilnya bergantung pada model embedding dan belum menjamin bahwa seluruh rincian faktual kandidat sama dengan referensi.
+
+\subsubsection{Latency}
+\label{subsec:latency-metric}
+
+Latency digunakan untuk membandingkan waktu respons dalam cakupan pengukuran yang sama. Interpretasi perlu mempertimbangkan apakah pemuatan model, retrieval, preprocessing, dan inferensi multimodal termasuk dalam pengukuran. Latency bukan ukuran langsung penggunaan memori sehingga perlu dianalisis bersama kebutuhan memori GPU.
+
+\subsubsection{Kebutuhan Memori GPU}
+\label{subsec:gpu-memory-metric}
+
+Kebutuhan memori GPU digunakan untuk mengukur jejak memori pemuatan model dan inferensi. Metrik dapat berupa puncak memori tensor, puncak memori allocator, atau penggunaan memori proses. Nilai hanya dapat dibandingkan secara adil apabila alat, titik reset, urutan pemuatan model, dan cakupan proses dibuat sama. Interpretasi tidak hanya didasarkan pada rasio bit bobot karena total memori juga mencakup aktivasi, input multimodal, cache, buffer, dan runtime.
+
+\subsection{Matriks Evaluasi Penelitian}
+\label{sec:matriks-evaluasi-penelitian}
+
+Setiap skenario menggunakan metrik yang disesuaikan dengan tujuan pengujian. Matriks evaluasi ditunjukkan pada Tabel \ref{tab:matriks-evaluasi-sistem}.
+
+{
+\small
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4.5pt}
+
+\begin{longtable}{p{2.8cm} p{3.5cm} p{4.8cm} p{2.7cm}}
+  \caption{Matriks evaluasi sistem pada penelitian}
+  \label{tab:matriks-evaluasi-sistem} \\
+  \hline
+  \textbf{Skenario atau Aspek} &
+  \textbf{Metrik Evaluasi} &
+  \textbf{Tujuan Evaluasi} &
+  \textbf{Keluaran} \\
+  \hline
+  \endfirsthead
+  \multicolumn{4}{c}{\tablename\ \thetable\ -- lanjutan} \\
+  \hline
+  \textbf{Skenario atau Aspek} &
+  \textbf{Metrik Evaluasi} &
+  \textbf{Tujuan Evaluasi} &
+  \textbf{Keluaran} \\
+  \hline
+  \endhead
+
+  \hline
+  \endfoot
+
+  \hline
+  \endlastfoot
+
+  \textit{Text-Only RAG} &
+  BLEU, ROUGE-L, \textit{context precision}, \textit{context recall}, dan \textit{latency} &
+  Menilai kualitas jawaban, kualitas konteks retrieval, dan waktu respons pada pertanyaan teks berbasis dokumen &
+  Skor kualitas, skor retrieval, dan waktu respons \\
+
+  \textit{Image-Only} &
+  \textit{Cosine similarity} dan \textit{latency} &
+  Menilai kesesuaian semantik keluaran terhadap referensi citra dan waktu respons &
+  Skor kesamaan semantik dan waktu respons \\
+
+  \textit{Audio-Only} &
+  \textit{Cosine similarity} dan \textit{latency} &
+  Menilai kesesuaian semantik keluaran terhadap referensi audio dan waktu respons &
+  Skor kesamaan semantik dan waktu respons \\
+
+  \textit{Text-Image RAG} &
+  BLEU, ROUGE-L, \textit{context precision}, \textit{context recall}, dan \textit{latency} &
+  Menilai jawaban yang memanfaatkan pertanyaan, citra, dan konteks dokumen &
+  Skor kualitas, skor retrieval, dan waktu respons \\
+
+  \textit{Text-Audio RAG} &
+  BLEU, ROUGE-L, \textit{context precision}, \textit{context recall}, dan \textit{latency} &
+  Menilai jawaban yang memanfaatkan pertanyaan, audio, dan konteks dokumen &
+  Skor kualitas, skor retrieval, dan waktu respons \\
+
+  Perbandingan metode \textit{chunking} &
+  Metrik kualitas jawaban, retrieval, dan \textit{latency} &
+  Menilai pengaruh metode pemotongan dokumen terhadap performa skenario RAG &
+  Perbandingan performa antarmetode \\
+
+  Perbandingan konfigurasi representasi numerik model &
+  Kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU &
+  Menilai \textit{trade-off} antara kualitas keluaran, waktu respons, dan kebutuhan memori &
+  Perbandingan FP32, FP16, dan 4-bit NF4 \\
+
+  Profiling memori GPU &
+  Kebutuhan memori GPU pada konfigurasi representatif &
+  Menilai perubahan jejak memori selama pemuatan dan inferensi model &
+  Nilai penggunaan atau puncak memori sesuai instrumen pengujian \\
+\end{longtable}
+}
+
+Berdasarkan matriks tersebut, evaluasi tidak menempatkan satu metrik sebagai satu-satunya indikator konfigurasi terbaik. Kualitas keluaran, latency, dan kebutuhan memori GPU merupakan dimensi berbeda. Konfigurasi yang lebih cepat belum tentu lebih hemat memori, sedangkan konfigurasi yang lebih hemat memori belum tentu memiliki latency terendah. Rekomendasi sistem disusun berdasarkan \textit{trade-off} antara kualitas keluaran, latency, dan kebutuhan memori GPU.

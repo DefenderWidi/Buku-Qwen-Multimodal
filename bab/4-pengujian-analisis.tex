@@ -1,0 +1,1134 @@
+
+\chapter{PENGUJIAN DAN ANALISIS}
+\label{chap:pengujiananalisis}
+
+% =========================================================
+% Macro gambar Bab IV.
+% File gambar akan otomatis tampil apabila tersedia.
+% Jika file belum tersedia, dokumen tetap dapat dikompilasi dengan kotak placeholder.
+\providecommand{\babempatgambar}[4]{%
+\begin{figure}[H]
+    \centering
+    \IfFileExists{#1}{%
+        \includegraphics[width=#2]{#1}%
+    }{%
+        \fbox{\parbox[c][6cm][c]{0.88\linewidth}{%
+            \centering
+            \textbf{Placeholder Gambar}\\[0.25cm]
+            #3
+        }}%
+    }%
+    \caption{#3}
+    \label{#4}
+\end{figure}
+}
+
+Bab ini menyajikan hasil pengujian dan analisis terhadap sistem \textit{question answering} multimodal berbasis model Qwen dengan metode \textit{Retrieval-Augmented Generation} (RAG). Pengujian dilakukan untuk menilai kemampuan sistem dalam memanfaatkan dokumen, citra, dan audio sebagai dasar penjawaban. Selain itu, pengujian juga digunakan untuk mengevaluasi pengaruh konfigurasi \textit{chunking}, konfigurasi representasi numerik model, \textit{latency}, serta kebutuhan memori GPU.
+
+Berbeda dengan Bab III yang menjelaskan rancangan dan implementasi sistem, Bab IV berfokus pada hasil eksperimen. Analisis dilakukan secara deskriptif-komparatif berdasarkan nilai metrik per data, nilai rata-rata, grafik perbandingan, dan pembacaan \textit{trade-off}. Dengan demikian, pembahasan tidak hanya mencari konfigurasi dengan nilai rata-rata tertinggi, tetapi juga mempertimbangkan kestabilan kualitas keluaran, kualitas \textit{retrieval}, waktu respons, dan kebutuhan memori GPU.
+
+% =========================================================
+\section{Gambaran Umum Pengujian}
+\label{sec:gambaran-umum-pengujian}
+
+Pengujian utama dilakukan terhadap delapan skenario. Skenario tersebut terdiri atas \textit{text-only RAG} dengan konfigurasi \textit{fixed-size}, \textit{text-only RAG} dengan konfigurasi \textit{recursive}, \textit{image-only}, \textit{audio-only}, \textit{text-image RAG} dengan konfigurasi \textit{fixed-size}, \textit{text-image RAG} dengan konfigurasi \textit{recursive}, \textit{text-audio RAG} dengan konfigurasi \textit{fixed-size}, dan \textit{text-audio RAG} dengan konfigurasi \textit{recursive}. Pengujian utama menggunakan konfigurasi representasi numerik FP32, FP16, dan 4-bit NF4. Selain itu, dilakukan pengujian tambahan pada konfigurasi \textit{fixed-size} untuk membaca pengaruh INT8 WO A16W8 dan FP32 \textit{strict} terhadap \textit{latency}.
+
+Pada skenario berbasis RAG, sistem mengambil lima konteks teratas dari indeks FAISS sesuai nilai Top-$k$ = 5. Konfigurasi \textit{fixed-size} digunakan sebagai konfigurasi \textit{chunking} utama, sedangkan konfigurasi \textit{recursive} digunakan sebagai pembanding. Pada skenario \textit{image-only} dan \textit{audio-only}, sistem tidak menggunakan proses \textit{retrieval}, sehingga evaluasi dilakukan terhadap pemahaman dasar model visual dan audio.
+
+Profiling kebutuhan memori GPU dilakukan pada lima skenario representatif berbasis konfigurasi utama \textit{fixed-size}, yaitu \textit{text-only RAG}, \textit{image-only}, \textit{audio-only}, \textit{text-image RAG}, dan \textit{text-audio RAG}. Pembatasan tersebut dilakukan karena profiling difokuskan pada konfigurasi utama sistem dan perbandingan FP32, FP16, serta 4-bit NF4 terhadap kebutuhan memori GPU. Pengujian tambahan INT8 tidak dimasukkan ke dalam profiling memori GPU karena ruang lingkupnya difokuskan pada \textit{latency} fixed-size.
+
+% =========================================================
+\section{Hasil Implementasi Sistem Question Answering}
+\label{sec:hasil-implementasi-sistem-qa}
+
+Bagian ini menunjukkan hasil implementasi antarmuka dan keluaran sistem \textit{question answering} multimodal. Penyajian ini diperlukan untuk menunjukkan bahwa pengujian tidak hanya dilakukan pada skrip evaluasi, tetapi juga berangkat dari sistem yang memiliki alur masukan pengguna, pemilihan \textit{pipeline}, proses \textit{retrieval}, penyusunan \textit{prompt}, dan pengembalian jawaban beserta informasi sumber.
+
+\subsection{Tampilan Antarmuka Sistem}
+\label{subsec:tampilan-antarmuka-sistem}
+
+Antarmuka pengguna dirancang sebagai media interaksi utama antara pengguna dan sistem \textit{question answering}. Melalui antarmuka ini, pengguna dapat mengirimkan pertanyaan dalam bentuk teks, melampirkan citra, atau melampirkan audio sesuai kebutuhan pengujian. Antarmuka juga menampilkan mode masukan yang aktif secara otomatis, area jawaban, sumber dokumen hasil \textit{retrieval}, serta fitur pengelolaan basis pengetahuan. Permintaan dari antarmuka diteruskan ke \textit{backend} FastAPI untuk diproses sesuai modalitas masukan yang digunakan.
+
+\babempatgambar{gambar/bab4new/homescreen.png}{0.92\textwidth}{Tampilan antarmuka utama sistem \textit{question answering}.}{fig:frontend-beranda}
+
+
+\subsection{Contoh Respons Text-Only RAG}
+\label{subsec:contoh-respons-text-only-rag}
+
+Contoh respons \textit{text-only RAG} menunjukkan alur penjawaban ketika pengguna hanya mengirimkan pertanyaan teks. Pada mode ini, sistem menerima pertanyaan pengguna, melakukan \textit{retrieval} terhadap basis pengetahuan dokumen, menyusun konteks yang relevan, kemudian menghasilkan jawaban akhir menggunakan model Qwen2.5. Tampilan respons memperlihatkan bahwa jawaban sistem disajikan pada panel utama, sedangkan dokumen sumber yang digunakan ditampilkan pada panel terpisah.
+
+\babempatgambar{gambar/bab4new/answer_text.png}{0.92\textwidth}{Contoh respons sistem pada mode \textit{text-only RAG}.}{fig:frontend-text-only-rag}
+
+
+\subsection{Contoh Respons Text-Image RAG}
+\label{subsec:contoh-respons-text-image-rag}
+
+Contoh respons \textit{text-image RAG} menunjukkan alur penjawaban ketika pengguna mengirimkan pertanyaan beserta citra. Pada mode ini, informasi visual diekstraksi terlebih dahulu dari citra masukan, kemudian digabungkan dengan pertanyaan pengguna untuk memperoleh konteks dokumen yang relevan. Jawaban akhir dibentuk berdasarkan gabungan informasi visual dan hasil \textit{retrieval}, sehingga sistem dapat memberikan respons yang sesuai dengan isi citra dan konteks dokumen.
+
+\babempatgambar{gambar/bab4new/answer_image.png}{0.92\textwidth}{Contoh respons sistem pada mode \textit{text-image RAG}.}{fig:frontend-text-image-rag}
+
+
+\subsection{Contoh Respons Text-Audio RAG}
+\label{subsec:contoh-respons-text-audio-rag}
+
+Contoh respons \textit{text-audio RAG} menunjukkan alur penjawaban ketika pengguna mengirimkan pertanyaan dan audio. Audio diproses menjadi konteks tekstual terlebih dahulu, kemudian informasi tersebut digunakan bersama pertanyaan pengguna untuk melakukan \textit{retrieval} terhadap dokumen yang relevan. Hasil \textit{retrieval} selanjutnya digunakan untuk membentuk jawaban akhir yang ditampilkan bersama sumber dokumen pendukung.
+
+\babempatgambar{gambar/bab4new/answer_audio.png}{0.92\textwidth}{Contoh respons sistem pada mode \textit{text-audio RAG}.}{fig:frontend-text-audio-rag}
+
+
+\subsection{Fitur Manajemen Dokumen}
+\label{subsec:fitur-manajemen-dokumen}
+
+Selain fungsi penjawaban, sistem menyediakan fitur manajemen dokumen sebagai bagian dari pengelolaan basis pengetahuan. Fitur ini memungkinkan pengguna menampilkan dokumen yang telah tersedia, menambahkan dokumen baru, menghapus dokumen yang tidak lagi relevan, serta membangun ulang indeks utama sistem. Dengan adanya fitur ini, basis pengetahuan dapat diperbarui secara lebih fleksibel sesuai kebutuhan penggunaan sistem.
+
+\babempatgambar{gambar/bab4new/ingest_page.png}{0.92\textwidth}{Tampilan fitur manajemen dokumen pada sistem.}{fig:frontend-manajemen-dokumen}
+
+% =========================================================
+\section{Konfigurasi dan Ruang Lingkup Hasil Pengujian}
+\label{sec:konfigurasi-ruang-lingkup-hasil}
+
+Bagian ini merangkum cakupan hasil pengujian yang dianalisis pada Bab IV. Detail rancangan pengujian, data uji, dan metode evaluasi telah dijelaskan pada Bab III. Oleh karena itu, bagian ini hanya menyajikan ringkasan agar pembaca dapat mengikuti struktur hasil yang disajikan.
+
+\begin{longtable}{p{3.4cm} p{3.2cm} p{3.2cm} p{4.2cm}}
+    \caption{Ruang lingkup hasil pengujian pada Bab IV}
+    \label{tab:ruang-lingkup-hasil-bab4} \\
+    \hline
+    \textbf{Kelompok Pengujian} & \textbf{Skenario} & \textbf{Konfigurasi} & \textbf{Metrik Utama} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{4}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Kelompok Pengujian} & \textbf{Skenario} & \textbf{Konfigurasi} & \textbf{Metrik Utama} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    Non-RAG multimodal & \textit{image-only} dan \textit{audio-only} & FP32, FP16, 4-bit NF4 & \textit{cosine similarity} dan \textit{latency} \\
+
+    RAG konfigurasi utama & \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG} dengan \textit{fixed-size} & FP32, FP16, 4-bit NF4 & BLEU-1, ROUGE-L F1, \textit{context precision}, \textit{context recall}, dan \textit{latency} \\
+
+    RAG konfigurasi pembanding & \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG} dengan \textit{recursive} & FP32, FP16, 4-bit NF4 & BLEU-1, ROUGE-L F1, \textit{context precision}, \textit{context recall}, dan \textit{latency} \\
+
+    Profiling memori GPU & Lima skenario \textit{fixed-size} representatif & FP32, FP16, 4-bit NF4 & \textit{peak allocated memory}, \textit{peak reserved memory}, puncak penggunaan memori GPU, dan \textit{latency} \\
+\end{longtable}
+
+Seluruh hasil dianalisis pada dataset pengujian yang sama untuk setiap skenario. Pada bagian yang membandingkan konfigurasi representasi numerik model pada pengujian utama, perbedaan hasil dibaca sebagai pengaruh konfigurasi FP32, FP16, dan 4-bit NF4 terhadap kualitas keluaran, kualitas \textit{retrieval}, \textit{latency}, atau kebutuhan memori GPU. Pada bagian pengujian tambahan, hasil INT8 WO A16W8 dan FP32 \textit{strict} dibaca sebagai pelengkap analisis \textit{latency} pada konfigurasi \textit{fixed-size}. Pada bagian yang membandingkan konfigurasi \textit{chunking}, perbedaan hasil dibaca sebagai pengaruh gabungan dari strategi pemotongan dokumen, ukuran \textit{chunk}, dan nilai \textit{overlap}.
+
+Selain penyajian metrik dan grafik pada bagian utama Bab IV, hasil jawaban sistem pada setiap data uji Q1--Q10 juga disiapkan sebagai data pendukung. Jawaban tersebut mencakup keluaran sistem pada skenario \textit{image-only}, \textit{audio-only}, \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG}, baik pada konfigurasi \textit{fixed-size} maupun \textit{recursive}. Karena jumlah kombinasi pengujian cukup besar, jawaban lengkap per data uji disajikan pada lampiran agar pembahasan utama Bab IV tetap berfokus pada analisis metrik, perbandingan konfigurasi, dan interpretasi \textit{trade-off}.
+
+% =========================================================
+\section{Hasil Pengujian Non-Retrieval Multimodal}
+\label{sec:hasil-non-rag-multimodal}
+
+Bagian ini membahas hasil pengujian \textit{image-only} dan \textit{audio-only}. Kedua skenario ini tidak menggunakan indeks FAISS dan tidak menggunakan proses \textit{retrieval}. Oleh karena itu, hasilnya digunakan sebagai acuan kemampuan dasar model visual dan audio sebelum informasi media digabungkan ke dalam \textit{pipeline} RAG multimodal.
+
+\subsection{Image-Only}
+\label{subsec:hasil-image-only}
+
+Skenario \textit{image-only} digunakan untuk mengevaluasi kemampuan dasar model visual dalam memahami citra tanpa proses \textit{retrieval} dokumen. Pada skenario ini, model menerima citra dan menghasilkan keluaran tekstual yang dibandingkan dengan \textit{ground truth} menggunakan \textit{cosine similarity}. Selain kualitas semantik, pengujian juga mencatat \textit{latency} untuk melihat waktu pemrosesan pada konfigurasi FP32, FP16, dan 4-bit NF4.
+
+\babempatgambar{gambar/bab4new/image_only_cosine_per_data.png}{\textwidth}{Perbandingan \textit{cosine similarity} per data pada skenario \textit{image-only}.}{fig:image-only-cosine-per-data}
+
+Gambar~\ref{fig:image-only-cosine-per-data} digunakan untuk melihat kedekatan semantik keluaran model terhadap referensi pada setiap data uji. Nilai yang lebih tinggi menunjukkan bahwa keluaran model semakin dekat secara makna dengan \textit{ground truth}. Pada skenario ini, seluruh konfigurasi berhasil memproses 10 citra yang sama sehingga perbandingan dapat dilakukan pada data uji yang lengkap.
+
+\babempatgambar{gambar/bab4new/image_only_latency_per_data.png}{\textwidth}{Perbandingan \textit{latency} per data pada skenario \textit{image-only}.}{fig:image-only-latency-per-data}
+
+Gambar~\ref{fig:image-only-latency-per-data} digunakan untuk melihat waktu pemrosesan pada setiap data uji. Pada skenario non-RAG, \textit{latency} terutama dipengaruhi oleh pemrosesan citra dan generasi keluaran oleh model visual. Perbandingan ini digunakan untuk melihat apakah konfigurasi representasi numerik dengan jumlah bit lebih rendah selalu menghasilkan waktu respons yang lebih rendah.
+
+\begin{table}[H]
+    \centering
+    \caption{Rata-rata hasil pengujian \textit{image-only}}
+    \label{tab:image-only-mean}
+    \small
+    \begin{tabular}{l c c c}
+        \hline
+        \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{\textit{Cosine Similarity}} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        FP32 & 10/10 & 0.7175 & 2.4671 \\
+        FP16 & 10/10 & 0.7139 & 5.8399 \\
+        4-bit NF4 & 10/10 & 0.6782 & 10.3884 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/image_only_mean_cosine.png}{0.82\textwidth}{Perbandingan rata-rata \textit{cosine similarity} pada skenario \textit{image-only}.}{fig:image-only-mean-cosine}
+
+\babempatgambar{gambar/bab4new/image_only_mean_latency.png}{0.78\textwidth}{Perbandingan rata-rata \textit{latency} pada skenario \textit{image-only}.}{fig:image-only-mean-latency}
+
+Berdasarkan Tabel~\ref{tab:image-only-mean}, konfigurasi FP32 memperoleh rata-rata \textit{cosine similarity} tertinggi, yaitu 0.7175. Nilai tersebut sedikit lebih tinggi dibandingkan FP16 sebesar 0.7139 dan 4-bit NF4 sebesar 0.6782. Hasil ini menunjukkan bahwa pada skenario \textit{image-only}, konfigurasi FP32 dan FP16 menghasilkan kualitas semantik yang relatif berdekatan, sedangkan 4-bit NF4 menghasilkan nilai yang lebih rendah.
+
+Dari sisi \textit{latency}, FP32 memperoleh waktu rata-rata paling rendah, yaitu 2.4671 detik. FP16 membutuhkan waktu rata-rata 5.8399 detik, sedangkan 4-bit NF4 membutuhkan waktu rata-rata 10.3884 detik. Hasil ini menunjukkan bahwa pada pengujian citra, konfigurasi 4-bit NF4 tidak menghasilkan waktu respons paling rendah. Dengan demikian, pada skenario \textit{image-only}, konfigurasi FP32 menjadi yang paling unggul berdasarkan kombinasi rata-rata \textit{cosine similarity} dan \textit{latency}.
+
+Analisis pada subbagian ini digunakan sebagai acuan untuk memahami kemampuan dasar model terhadap modalitas citra. Hasilnya akan dibandingkan secara konseptual dengan skenario RAG multimodal untuk melihat apakah keterbatasan jawaban akhir lebih banyak berasal dari pemahaman media, proses \textit{retrieval}, atau tahap generasi jawaban.
+
+\subsection{Audio-Only}
+\label{subsec:hasil-audio-only}
+
+Skenario \textit{audio-only} digunakan untuk mengevaluasi kemampuan dasar model audio dalam memahami masukan audio tanpa proses \textit{retrieval} dokumen. Pada skenario ini, model menerima audio dan menghasilkan keluaran tekstual yang dibandingkan dengan \textit{ground truth} menggunakan \textit{cosine similarity}. Selain kualitas semantik, pengujian juga mencatat \textit{latency} untuk melihat waktu pemrosesan pada konfigurasi FP32, FP16, dan 4-bit NF4.
+
+\babempatgambar{gambar/bab4new/audio_only_cosine_per_data.png}{\textwidth}{Perbandingan \textit{cosine similarity} per data pada skenario \textit{audio-only}.}{fig:audio-only-cosine-per-data}
+
+Gambar~\ref{fig:audio-only-cosine-per-data} digunakan untuk melihat kedekatan semantik keluaran model terhadap referensi pada setiap data uji. Nilai yang lebih tinggi menunjukkan bahwa keluaran model semakin dekat secara makna dengan \textit{ground truth}. Pada konfigurasi FP32, sebagian data tidak memiliki nilai valid karena proses inferensi mengalami \textit{OutOfMemoryError}. Oleh karena itu, batang FP32 hanya muncul pada data yang berhasil diproses.
+
+\babempatgambar{gambar/bab4new/audio_only_latency_per_data.png}{\textwidth}{Perbandingan \textit{latency} per data pada skenario \textit{audio-only}.}{fig:audio-only-latency-per-data}
+
+Gambar~\ref{fig:audio-only-latency-per-data} digunakan untuk melihat waktu pemrosesan pada setiap data uji. Pada skenario non-RAG, \textit{latency} terutama dipengaruhi oleh pemrosesan audio dan generasi keluaran oleh model audio. Pada konfigurasi FP32, nilai \textit{latency} hanya tersedia untuk data yang berhasil diproses, sedangkan data yang gagal tidak dimasukkan ke dalam perhitungan rata-rata.
+
+\begin{table}[H]
+    \centering
+    \caption{Rata-rata hasil pengujian \textit{audio-only}}
+    \label{tab:audio-only-mean}
+    \small
+    \begin{tabular}{l c c c}
+        \hline
+        \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{\textit{Cosine Similarity}} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        FP32 & 4/10 & 0.5989 & 58.1765 \\
+        FP16 & 10/10 & 0.6422 & 17.2661 \\
+        4-bit NF4 & 10/10 & 0.6441 & 2.5003 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/audio_only_mean_cosine.png}{0.82\textwidth}{Perbandingan rata-rata \textit{cosine similarity} pada skenario \textit{audio-only}.}{fig:audio-only-mean-cosine}
+
+\babempatgambar{gambar/bab4new/audio_only_mean_latency.png}{0.78\textwidth}{Perbandingan rata-rata \textit{latency} pada skenario \textit{audio-only}.}{fig:audio-only-mean-latency}
+
+Berdasarkan Tabel~\ref{tab:audio-only-mean}, konfigurasi FP32 hanya berhasil memproses 4 dari 10 data audio. Enam data lainnya mengalami \textit{OutOfMemoryError}, sehingga rata-rata FP32 pada tabel dihitung hanya dari data yang berhasil. Kondisi ini menunjukkan bahwa penggunaan FP32 pada model audio memiliki kebutuhan memori yang lebih besar dan tidak stabil pada perangkat pengujian dengan VRAM 16 GB.
+
+Dari sisi kualitas semantik, FP16 memperoleh rata-rata \textit{cosine similarity} sebesar 0.6422, sedangkan 4-bit NF4 memperoleh nilai sebesar 0.6441. Kedua nilai tersebut sangat berdekatan, sehingga kualitas pemahaman audio pada FP16 dan 4-bit NF4 dapat dianggap relatif sebanding pada skenario ini. FP32 memperoleh rata-rata \textit{cosine similarity} sebesar 0.5989 pada data yang berhasil diproses, tetapi nilai tersebut tidak dapat dibandingkan secara setara dengan FP16 dan 4-bit NF4 karena jumlah data berhasilnya lebih sedikit.
+
+Dari sisi \textit{latency}, 4-bit NF4 memperoleh waktu rata-rata paling rendah, yaitu 2.5003 detik. FP16 membutuhkan waktu rata-rata 17.2661 detik, sedangkan FP32 membutuhkan waktu rata-rata 58.1765 detik pada data yang berhasil. Hasil ini menunjukkan bahwa pada skenario \textit{audio-only}, konfigurasi 4-bit NF4 memberikan keuntungan paling jelas dari sisi waktu respons dan keberhasilan pemrosesan. Dengan demikian, konfigurasi 4-bit NF4 lebih sesuai untuk pemrosesan audio pada lingkungan GPU terbatas dibandingkan FP32 dan FP16.
+
+Analisis pada subbagian ini digunakan sebagai acuan untuk memahami kemampuan dasar model terhadap modalitas audio. Hasilnya akan dibandingkan secara konseptual dengan skenario RAG multimodal untuk melihat apakah keterbatasan jawaban akhir lebih banyak berasal dari pemahaman media, proses \textit{retrieval}, atau tahap generasi jawaban.
+
+% =========================================================
+\section{Hasil Pengujian RAG dengan Konfigurasi Chunking Utama Fixed-Size}
+\label{sec:hasil-rag-fixed-size}
+
+Bagian ini membahas hasil pengujian pada skenario berbasis RAG yang menggunakan konfigurasi \textit{structure-aware fixed-size chunking with overlap}. Konfigurasi ini merupakan konfigurasi \textit{chunking} utama dalam penelitian dan menjadi dasar dalam pengujian kualitas jawaban, kualitas \textit{retrieval}, \textit{latency}, serta profiling kebutuhan memori GPU. Skenario yang dibahas pada bagian ini terdiri atas \textit{text-only RAG fixed-size}, \textit{text-image RAG fixed-size}, dan \textit{text-audio RAG fixed-size}.
+
+Pada setiap skenario, pengujian dilakukan terhadap tiga konfigurasi representasi numerik model, yaitu FP32, FP16, dan 4-bit NF4. Metrik yang digunakan meliputi BLEU-1, ROUGE-L F1, \textit{context precision}, \textit{context recall}, dan \textit{latency}. BLEU-1 dan ROUGE-L F1 digunakan untuk mengevaluasi kualitas jawaban akhir terhadap \textit{ground truth}, sedangkan \textit{context precision} dan \textit{context recall} digunakan untuk mengevaluasi kualitas konteks hasil \textit{retrieval}. Metrik \textit{latency} digunakan untuk melihat waktu respons sistem pada setiap konfigurasi.
+
+\subsection{Text-Only RAG Fixed-Size}
+\label{subsec:hasil-text-only-fixed}
+
+Skenario \textit{text-only RAG fixed-size} digunakan untuk mengevaluasi kemampuan sistem dalam menghasilkan jawaban berdasarkan pertanyaan teks dan konteks dokumen hasil \textit{retrieval}. Pada skenario ini, sistem tidak menerima masukan citra atau audio. Dengan demikian, kualitas jawaban akhir terutama dipengaruhi oleh kualitas pertanyaan, relevansi konteks hasil \textit{retrieval}, dan kemampuan model teks dalam menghasilkan jawaban berdasarkan konteks tersebut.
+
+\babempatgambar{gambar/bab4new/fixed_text_only_bleu1_per_query.png}{\textwidth}{Perbandingan BLEU-1 per data pada skenario \textit{text-only RAG fixed-size}.}{fig:fixed-text-only-bleu1-per-query}
+
+Gambar~\ref{fig:fixed-text-only-bleu1-per-query} menunjukkan nilai BLEU-1 pada setiap data uji. Secara umum, FP32 dan FP16 memiliki pola nilai yang sama pada seluruh data uji, sedangkan 4-bit NF4 menunjukkan penurunan pada beberapa data. Penurunan paling terlihat terjadi pada data yang membutuhkan ketepatan formulasi jawaban, karena BLEU-1 sensitif terhadap kecocokan kata antara jawaban sistem dan jawaban referensi.
+
+\babempatgambar{gambar/bab4new/fixed_text_only_rouge_l_f1_per_query.png}{\textwidth}{Perbandingan ROUGE-L F1 per data pada skenario \textit{text-only RAG fixed-size}.}{fig:fixed-text-only-rouge-l-f1-per-query}
+
+Gambar~\ref{fig:fixed-text-only-rouge-l-f1-per-query} menunjukkan perbandingan ROUGE-L F1 pada setiap data uji. Pola ROUGE-L F1 sejalan dengan BLEU-1, yaitu FP32 dan FP16 menghasilkan nilai yang identik, sedangkan 4-bit NF4 memiliki nilai lebih rendah pada beberapa data. Hal ini menunjukkan bahwa konfigurasi 4-bit NF4 tidak hanya memengaruhi kecocokan kata, tetapi juga dapat memengaruhi kesesuaian urutan informasi dalam jawaban akhir.
+
+\babempatgambar{gambar/bab4new/fixed_text_only_context_precision_per_query.png}{\textwidth}{Perbandingan \textit{context precision} per data pada skenario \textit{text-only RAG fixed-size}.}{fig:fixed-text-only-cp-per-query}
+
+Gambar~\ref{fig:fixed-text-only-cp-per-query} menunjukkan nilai \textit{context precision} pada setiap data uji. Nilai \textit{context precision} pada ketiga konfigurasi berada pada rentang tinggi. Hal ini menunjukkan bahwa konteks yang diambil oleh sistem pada skenario \textit{text-only RAG fixed-size} umumnya relevan terhadap pertanyaan. Perbedaan kecil antar konfigurasi dapat muncul karena proses evaluasi RAGAS dilakukan terhadap jawaban akhir dan konteks yang digunakan pada masing-masing hasil pengujian.
+
+\babempatgambar{gambar/bab4new/fixed_text_only_context_recall_per_query.png}{\textwidth}{Perbandingan \textit{context recall} per data pada skenario \textit{text-only RAG fixed-size}.}{fig:fixed-text-only-cr-per-query}
+
+Gambar~\ref{fig:fixed-text-only-cr-per-query} menunjukkan nilai \textit{context recall} pada setiap data uji. Nilai \textit{context recall} relatif stabil pada ketiga konfigurasi. Hal ini menunjukkan bahwa informasi penting yang dibutuhkan untuk menjawab pertanyaan umumnya berhasil tercakup dalam konteks hasil \textit{retrieval}. Dengan demikian, konfigurasi \textit{fixed-size} mampu menyediakan cakupan konteks yang cukup baik untuk pertanyaan berbasis teks.
+
+\babempatgambar{gambar/bab4new/fixed_text_only_latency_per_query.png}{\textwidth}{Perbandingan \textit{latency} per data pada skenario \textit{text-only RAG fixed-size}.}{fig:fixed-text-only-latency-per-query}
+
+Gambar~\ref{fig:fixed-text-only-latency-per-query} menunjukkan \textit{latency} pada setiap data uji. FP32 menghasilkan waktu respons paling rendah pada skenario ini, diikuti oleh FP16 dan 4-bit NF4. Hasil ini menunjukkan bahwa konfigurasi dengan jumlah bit lebih rendah tidak selalu menghasilkan waktu respons yang lebih cepat. Pada skenario teks, 4-bit NF4 justru memiliki \textit{latency} lebih tinggi, yang dapat dipengaruhi oleh overhead kuantisasi dan dekuantisasi saat inferensi.
+
+\begin{table}[H]
+    \centering
+    \caption{Rata-rata hasil pengujian \textit{text-only RAG fixed-size}}
+    \label{tab:fixed-text-only-mean}
+    \small
+    \begin{tabular}{l c c c c c c}
+        \hline
+        \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{BLEU-1} & \textbf{ROUGE-L F1} & \textbf{CP} & \textbf{CR} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        FP32 & 10/10 & 0.7823 & 0.8510 & 0.9560 & 0.8974 & 0.6202 \\
+        FP16 & 10/10 & 0.7823 & 0.8510 & 0.9593 & 0.8974 & 1.0874 \\
+        4-bit NF4 & 10/10 & 0.6249 & 0.7042 & 0.9454 & 0.8974 & 2.9835 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/fixed_text_only_mean_quality.png}{0.90\textwidth}{Perbandingan rata-rata BLEU-1, ROUGE-L F1, \textit{context precision}, dan \textit{context recall} pada skenario \textit{text-only RAG fixed-size}.}{fig:fixed-text-only-mean-quality}
+
+\babempatgambar{gambar/bab4new/fixed_text_only_mean_latency.png}{0.78\textwidth}{Perbandingan rata-rata \textit{latency} pada skenario \textit{text-only RAG fixed-size}.}{fig:fixed-text-only-mean-latency}
+
+Berdasarkan Tabel~\ref{tab:fixed-text-only-mean}, FP32 dan FP16 menghasilkan nilai BLEU-1 dan ROUGE-L F1 yang sama, yaitu BLEU-1 sebesar 0.7823 dan ROUGE-L F1 sebesar 0.8510. Nilai tersebut lebih tinggi dibandingkan 4-bit NF4 yang memperoleh BLEU-1 sebesar 0.6249 dan ROUGE-L F1 sebesar 0.7042. Dari sisi kualitas \textit{retrieval}, ketiga konfigurasi memiliki nilai yang relatif tinggi. FP16 memperoleh \textit{context precision} tertinggi sebesar 0.9593, sedangkan FP32 memperoleh 0.9560 dan 4-bit NF4 memperoleh 0.9454. Nilai \textit{context recall} pada ketiga konfigurasi sama, yaitu 0.8974.
+
+Dari sisi \textit{latency}, FP32 memperoleh waktu respons rata-rata paling rendah, yaitu 0.6202 detik. FP16 membutuhkan 1.0874 detik, sedangkan 4-bit NF4 membutuhkan 2.9835 detik. Dengan demikian, pada skenario \textit{text-only RAG fixed-size}, FP32 menjadi konfigurasi paling efisien dari sisi waktu, sementara FP32 dan FP16 sama-sama unggul dari sisi kualitas jawaban. Hasil ini menunjukkan bahwa pada skenario teks, 4-bit NF4 tidak memberikan keuntungan kualitas maupun \textit{latency} dibandingkan FP32 dan FP16.
+
+\subsection{Text-Image RAG Fixed-Size}
+\label{subsec:hasil-text-image-fixed}
+
+Skenario \textit{text-image RAG fixed-size} digunakan untuk mengevaluasi kemampuan sistem dalam menghasilkan jawaban berdasarkan pertanyaan teks, konteks visual dari citra, dan konteks dokumen hasil \textit{retrieval}. Pada skenario ini, citra digunakan sebagai konteks tambahan yang membantu sistem memahami informasi visual sebelum jawaban akhir dibentuk dengan dukungan dokumen hasil \textit{retrieval}. Berbeda dari skenario \textit{image-only}, skenario ini tidak hanya menguji pemahaman citra secara mandiri, tetapi juga menguji integrasi antara informasi visual, pertanyaan teks, konteks dokumen, dan proses generasi jawaban akhir.
+
+\babempatgambar{gambar/bab4new/fixed_text_image_bleu1_per_query.png}{\textwidth}{Perbandingan BLEU-1 per data pada skenario \textit{text-image RAG fixed-size}.}{fig:fixed-text-image-bleu1-per-query}
+
+Gambar~\ref{fig:fixed-text-image-bleu1-per-query} menunjukkan nilai BLEU-1 pada skenario \textit{text-image RAG fixed-size}. FP16 menunjukkan nilai yang lebih tinggi pada sebagian besar data uji dibandingkan FP32 dan 4-bit NF4. Hasil ini menunjukkan bahwa berdasarkan metrik kecocokan unigram, jawaban akhir pada konfigurasi FP16 lebih dekat dengan \textit{ground truth}. Namun, hasil ini perlu dibaca sebagai performa pada \textit{pipeline} RAG multimodal secara utuh, bukan sebagai ukuran tunggal kemampuan model dalam memahami citra.
+
+\babempatgambar{gambar/bab4new/fixed_text_image_rouge_l_f1_per_query.png}{\textwidth}{Perbandingan ROUGE-L F1 per data pada skenario \textit{text-image RAG fixed-size}.}{fig:fixed-text-image-rouge-l-f1-per-query}
+
+Gambar~\ref{fig:fixed-text-image-rouge-l-f1-per-query} menunjukkan perbandingan ROUGE-L F1 pada setiap data uji. FP16 kembali menunjukkan performa paling kuat secara umum. Nilai ROUGE-L F1 yang lebih tinggi menunjukkan bahwa jawaban FP16 lebih mampu mempertahankan urutan informasi yang sesuai dengan referensi, khususnya pada data yang membutuhkan penggabungan informasi visual dan konteks dokumen.
+
+\babempatgambar{gambar/bab4new/fixed_text_image_context_precision_per_query.png}{\textwidth}{Perbandingan \textit{context precision} per data pada skenario \textit{text-image RAG fixed-size}.}{fig:fixed-text-image-cp-per-query}
+
+Gambar~\ref{fig:fixed-text-image-cp-per-query} menunjukkan nilai \textit{context precision} pada setiap data uji. Nilai \textit{context precision} pada skenario ini lebih bervariasi dibandingkan \textit{text-only RAG}. Hal ini menunjukkan bahwa pertanyaan yang melibatkan citra tidak selalu mengambil konteks dokumen yang sepenuhnya presisi, terutama ketika informasi visual memiliki kontribusi besar terhadap jawaban akhir.
+
+\babempatgambar{gambar/bab4new/fixed_text_image_context_recall_per_query.png}{\textwidth}{Perbandingan \textit{context recall} per data pada skenario \textit{text-image RAG fixed-size}.}{fig:fixed-text-image-cr-per-query}
+
+Gambar~\ref{fig:fixed-text-image-cr-per-query} menunjukkan nilai \textit{context recall} pada setiap data uji. FP16 dan 4-bit NF4 memiliki nilai \textit{context recall} rata-rata lebih tinggi dibandingkan FP32. Hal ini menunjukkan bahwa konteks yang digunakan pada FP16 dan 4-bit NF4 lebih banyak mencakup informasi penting yang dibutuhkan untuk menjawab pertanyaan, meskipun nilai \textit{context precision} tidak selalu tinggi pada seluruh data.
+
+\babempatgambar{gambar/bab4new/fixed_text_image_latency_per_query.png}{\textwidth}{Perbandingan \textit{latency} per data pada skenario \textit{text-image RAG fixed-size}.}{fig:fixed-text-image-latency-per-query}
+
+Gambar~\ref{fig:fixed-text-image-latency-per-query} menunjukkan \textit{latency} pada skenario \textit{text-image RAG fixed-size}. FP32 menghasilkan waktu respons rata-rata paling rendah, sedangkan 4-bit NF4 menghasilkan waktu respons paling tinggi. Hal ini menunjukkan bahwa pada skenario multimodal berbasis citra, konfigurasi 4-bit NF4 tidak otomatis mempercepat inferensi.
+
+\begin{table}[H]
+    \centering
+    \caption{Rata-rata hasil pengujian \textit{text-image RAG fixed-size}}
+    \label{tab:fixed-text-image-mean}
+    \small
+    \begin{tabular}{l c c c c c c}
+        \hline
+        \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{BLEU-1} & \textbf{ROUGE-L F1} & \textbf{CP} & \textbf{CR} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        FP32 & 10/10 & 0.4951 & 0.5198 & 0.5172 & 0.5000 & 1.5115 \\
+        FP16 & 10/10 & 0.7126 & 0.7594 & 0.4526 & 0.7000 & 2.4276 \\
+        4-bit NF4 & 10/10 & 0.5024 & 0.5833 & 0.4526 & 0.7000 & 3.6631 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/fixed_text_image_mean_quality.png}{0.90\textwidth}{Perbandingan rata-rata BLEU-1, ROUGE-L F1, \textit{context precision}, dan \textit{context recall} pada skenario \textit{text-image RAG fixed-size}.}{fig:fixed-text-image-mean-quality}
+
+\babempatgambar{gambar/bab4new/fixed_text_image_mean_latency.png}{0.78\textwidth}{Perbandingan rata-rata \textit{latency} pada skenario \textit{text-image RAG fixed-size}.}{fig:fixed-text-image-mean-latency}
+
+Berdasarkan Tabel~\ref{tab:fixed-text-image-mean}, FP16 memperoleh kualitas jawaban tertinggi dengan BLEU-1 sebesar 0.7126 dan ROUGE-L F1 sebesar 0.7594. Nilai tersebut lebih tinggi dibandingkan FP32 yang memperoleh BLEU-1 sebesar 0.4951 dan ROUGE-L F1 sebesar 0.5198, serta 4-bit NF4 yang memperoleh BLEU-1 sebesar 0.5024 dan ROUGE-L F1 sebesar 0.5833. Hasil ini menunjukkan bahwa pada skenario \textit{text-image RAG fixed-size}, FP16 menghasilkan jawaban akhir yang paling dekat dengan \textit{ground truth} berdasarkan metrik BLEU-1 dan ROUGE-L F1.
+
+Hasil tersebut berbeda dengan skenario \textit{image-only}, ketika FP32 memperoleh rata-rata \textit{cosine similarity} tertinggi. Perbedaan ini menunjukkan bahwa kualitas pemahaman citra secara mandiri tidak selalu berbanding lurus dengan kualitas jawaban akhir pada \textit{pipeline} RAG multimodal. Pada skenario \textit{text-image RAG}, jawaban akhir tidak hanya ditentukan oleh kemampuan model visual dalam memahami citra, tetapi juga oleh konteks dokumen hasil \textit{retrieval}, proses penggabungan konteks visual dan tekstual, serta kesesuaian formulasi jawaban terhadap \textit{ground truth}. Dengan demikian, performa FP32 yang lebih tinggi pada \textit{image-only} tidak otomatis menjamin nilai BLEU-1 dan ROUGE-L F1 yang lebih tinggi pada skenario \textit{text-image RAG}.
+
+Dari sisi kualitas \textit{retrieval}, FP32 memperoleh \textit{context precision} tertinggi sebesar 0.5172, sedangkan FP16 dan 4-bit NF4 memperoleh nilai yang sama, yaitu 0.4526. Namun, FP16 dan 4-bit NF4 memiliki \textit{context recall} lebih tinggi, yaitu 0.7000, dibandingkan FP32 sebesar 0.5000. Hal ini menunjukkan bahwa FP32 cenderung lebih presisi dalam konteks yang dinilai relevan, sedangkan FP16 dan 4-bit NF4 memiliki cakupan konteks yang lebih tinggi. Perbedaan antara \textit{context precision} dan \textit{context recall} ini juga menjelaskan bahwa nilai kualitas jawaban akhir tidak hanya dipengaruhi oleh presisi konteks, tetapi juga oleh cakupan informasi yang tersedia dalam konteks tersebut.
+
+Dari sisi \textit{latency}, FP32 menjadi konfigurasi paling cepat dengan rata-rata 1.5115 detik. FP16 membutuhkan 2.4276 detik, sedangkan 4-bit NF4 membutuhkan 3.6631 detik. Dengan demikian, pada skenario \textit{text-image RAG fixed-size}, FP16 unggul dari sisi kualitas jawaban, tetapi FP32 unggul dari sisi waktu respons. Konfigurasi 4-bit NF4 tidak menjadi pilihan terbaik pada skenario ini karena kualitas jawabannya masih di bawah FP16 dan \textit{latency}-nya paling tinggi.
+
+\subsection{Text-Audio RAG Fixed-Size}
+\label{subsec:hasil-text-audio-fixed}
+
+Skenario \textit{text-audio RAG fixed-size} digunakan untuk mengevaluasi kemampuan sistem dalam menghasilkan jawaban berdasarkan pertanyaan teks, konteks audio, dan konteks dokumen hasil \textit{retrieval}. Pada skenario ini, audio terlebih dahulu diproses menjadi konteks tekstual, kemudian konteks tersebut digabungkan dengan pertanyaan dan dokumen hasil \textit{retrieval} untuk membentuk jawaban akhir. Berbeda dari skenario teks dan citra, skenario audio memiliki kebutuhan komputasi yang lebih besar karena melibatkan pemrosesan model audio.
+
+\babempatgambar{gambar/bab4new/fixed_text_audio_bleu1_per_query.png}{\textwidth}{Perbandingan BLEU-1 per data pada skenario \textit{text-audio RAG fixed-size}.}{fig:fixed-text-audio-bleu1-per-query}
+
+Gambar~\ref{fig:fixed-text-audio-bleu1-per-query} menunjukkan nilai BLEU-1 pada skenario \textit{text-audio RAG fixed-size}. Pada konfigurasi FP32, hanya sebagian data yang berhasil diproses karena beberapa data mengalami \textit{OutOfMemoryError}. Oleh karena itu, batang FP32 hanya muncul pada data yang valid. Pada data yang berhasil diproses, nilai BLEU-1 FP32 cukup bervariasi, sedangkan 4-bit NF4 menunjukkan nilai rata-rata lebih tinggi dibandingkan FP16.
+
+\babempatgambar{gambar/bab4new/fixed_text_audio_rouge_l_f1_per_query.png}{\textwidth}{Perbandingan ROUGE-L F1 per data pada skenario \textit{text-audio RAG fixed-size}.}{fig:fixed-text-audio-rouge-l-f1-per-query}
+
+Gambar~\ref{fig:fixed-text-audio-rouge-l-f1-per-query} menunjukkan perbandingan ROUGE-L F1 pada setiap data uji. Pola yang muncul relatif sejalan dengan BLEU-1. Konfigurasi 4-bit NF4 menghasilkan nilai rata-rata ROUGE-L F1 lebih tinggi dibandingkan FP16, sedangkan FP32 hanya dapat dianalisis pada data yang berhasil diproses.
+
+\babempatgambar{gambar/bab4new/fixed_text_audio_context_precision_per_query.png}{\textwidth}{Perbandingan \textit{context precision} per data pada skenario \textit{text-audio RAG fixed-size}.}{fig:fixed-text-audio-cp-per-query}
+
+Gambar~\ref{fig:fixed-text-audio-cp-per-query} menunjukkan nilai \textit{context precision} pada setiap data uji. FP16 memperoleh nilai rata-rata \textit{context precision} tertinggi, diikuti oleh 4-bit NF4 dan FP32. Hal ini menunjukkan bahwa pada skenario \textit{text-audio RAG fixed-size}, konteks hasil \textit{retrieval} pada FP16 cenderung lebih presisi terhadap kebutuhan pertanyaan.
+
+\babempatgambar{gambar/bab4new/fixed_text_audio_context_recall_per_query.png}{\textwidth}{Perbandingan \textit{context recall} per data pada skenario \textit{text-audio RAG fixed-size}.}{fig:fixed-text-audio-cr-per-query}
+
+Gambar~\ref{fig:fixed-text-audio-cr-per-query} menunjukkan nilai \textit{context recall} pada setiap data uji. Pada data yang berhasil diproses, FP32 memperoleh nilai \textit{context recall} rata-rata tertinggi. Namun, interpretasi FP32 perlu dilakukan secara hati-hati karena hanya 4 dari 10 data yang berhasil diproses. FP16 memperoleh \textit{context recall} sebesar 0.9400, sedangkan 4-bit NF4 memperoleh 0.8000.
+
+\babempatgambar{gambar/bab4new/fixed_text_audio_latency_per_query.png}{\textwidth}{Perbandingan \textit{latency} per data pada skenario \textit{text-audio RAG fixed-size}.}{fig:fixed-text-audio-latency-per-query}
+
+Gambar~\ref{fig:fixed-text-audio-latency-per-query} menunjukkan \textit{latency} pada skenario \textit{text-audio RAG fixed-size}. FP32 memiliki waktu respons paling tinggi dan hanya berhasil pada sebagian data. FP16 juga memiliki \textit{latency} yang relatif tinggi karena pemrosesan audio membutuhkan komputasi besar. Sebaliknya, 4-bit NF4 menghasilkan \textit{latency} jauh lebih rendah pada seluruh data uji yang berhasil diproses.
+
+\begin{table}[H]
+    \centering
+    \caption{Rata-rata hasil pengujian \textit{text-audio RAG fixed-size}}
+    \label{tab:fixed-text-audio-mean}
+    \small
+    \begin{tabular}{l c c c c c c}
+        \hline
+        \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{BLEU-1} & \textbf{ROUGE-L F1} & \textbf{CP} & \textbf{CR} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        FP32 & 4/10 & 0.4306 & 0.4246 & 0.7667 & 1.0000 & 59.4643 \\
+        FP16 & 10/10 & 0.3811 & 0.4170 & 0.8017 & 0.9400 & 19.7073 \\
+        4-bit NF4 & 10/10 & 0.4782 & 0.5182 & 0.7867 & 0.8000 & 5.0453 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/fixed_text_audio_mean_quality.png}{0.90\textwidth}{Perbandingan rata-rata BLEU-1, ROUGE-L F1, \textit{context precision}, dan \textit{context recall} pada skenario \textit{text-audio RAG fixed-size}.}{fig:fixed-text-audio-mean-quality}
+
+\babempatgambar{gambar/bab4new/fixed_text_audio_mean_latency.png}{0.78\textwidth}{Perbandingan rata-rata \textit{latency} pada skenario \textit{text-audio RAG fixed-size}.}{fig:fixed-text-audio-mean-latency}
+
+Berdasarkan Tabel~\ref{tab:fixed-text-audio-mean}, FP32 hanya berhasil memproses 4 dari 10 data. Enam data lainnya mengalami \textit{OutOfMemoryError}, sehingga nilai rata-rata FP32 dihitung hanya berdasarkan data yang berhasil. Kondisi ini menunjukkan bahwa penggunaan FP32 pada skenario \textit{text-audio RAG fixed-size} tidak stabil pada perangkat pengujian dengan keterbatasan VRAM.
+
+Dari sisi kualitas jawaban, 4-bit NF4 memperoleh BLEU-1 tertinggi sebesar 0.4782 dan ROUGE-L F1 tertinggi sebesar 0.5182. FP32 memperoleh BLEU-1 sebesar 0.4306 dan ROUGE-L F1 sebesar 0.4246 pada data yang berhasil, sedangkan FP16 memperoleh BLEU-1 sebesar 0.3811 dan ROUGE-L F1 sebesar 0.4170. Hasil ini menunjukkan bahwa pada skenario audio, 4-bit NF4 tidak hanya lebih efisien, tetapi juga menghasilkan kualitas jawaban rata-rata yang lebih baik dibandingkan FP16.
+
+Dari sisi kualitas \textit{retrieval}, FP16 memperoleh \textit{context precision} tertinggi sebesar 0.8017, diikuti oleh 4-bit NF4 sebesar 0.7867 dan FP32 sebesar 0.7667. Sementara itu, FP32 memperoleh \textit{context recall} sebesar 1.0000 pada data yang berhasil, FP16 memperoleh 0.9400, dan 4-bit NF4 memperoleh 0.8000. Namun, nilai FP32 perlu dibaca dengan hati-hati karena hanya dihitung dari data yang berhasil diproses.
+
+Dari sisi \textit{latency}, 4-bit NF4 memperoleh waktu respons paling rendah, yaitu 5.0453 detik. FP16 membutuhkan 19.7073 detik, sedangkan FP32 membutuhkan 59.4643 detik pada data yang berhasil. Dengan demikian, pada skenario \textit{text-audio RAG fixed-size}, 4-bit NF4 menjadi konfigurasi paling layak karena berhasil memproses seluruh data, menghasilkan \textit{latency} paling rendah, dan tetap memberikan kualitas jawaban yang lebih baik dibandingkan FP16.
+
+Secara keseluruhan, hasil pengujian RAG dengan konfigurasi \textit{fixed-size} menunjukkan bahwa konfigurasi terbaik berbeda pada setiap modalitas. Pada \textit{text-only RAG}, FP32 dan FP16 unggul dari sisi kualitas jawaban, dengan FP32 memiliki \textit{latency} paling rendah. Pada \textit{text-image RAG}, FP16 menghasilkan kualitas jawaban terbaik berdasarkan BLEU-1 dan ROUGE-L F1, sedangkan FP32 memiliki waktu respons paling rendah. Hasil ini tidak bertentangan dengan pengujian \textit{image-only}, karena \textit{text-image RAG} menguji \textit{pipeline} multimodal yang lebih kompleks, bukan hanya pemahaman citra secara mandiri. Pada \textit{text-audio RAG}, 4-bit NF4 menjadi konfigurasi paling efektif karena mampu menurunkan \textit{latency} secara signifikan dan tetap menghasilkan kualitas jawaban yang baik. Hasil ini menunjukkan bahwa pemilihan konfigurasi representasi numerik model perlu mempertimbangkan karakteristik modalitas, tahapan \textit{pipeline}, dan tujuan penggunaan, bukan hanya asumsi bahwa presisi yang lebih rendah selalu lebih cepat atau presisi yang lebih tinggi selalu lebih baik.
+
+
+
+% =========================================================
+\section{Pengujian Tambahan Latency pada Konfigurasi Fixed-Size}
+\label{sec:pengujian-tambahan-latency-fixed-size}
+
+Bagian ini menyajikan pengujian tambahan yang difokuskan pada pembacaan \textit{latency} pada konfigurasi \textit{fixed-size}. Pengujian tambahan dilakukan karena konfigurasi \textit{fixed-size} merupakan konfigurasi utama sistem, sedangkan konfigurasi \textit{recursive} pada penelitian ini digunakan sebagai pembanding strategi \textit{chunking}. Dengan demikian, pengujian tambahan tidak diarahkan untuk mengganti seluruh hasil evaluasi utama, melainkan untuk memperjelas pengaruh konfigurasi representasi numerik model terhadap waktu respons pada konfigurasi utama sistem.
+
+Konfigurasi tambahan yang diuji adalah INT8 \textit{Weight-Only} A16W8 dengan TorchAO dan TF32 aktif. Konfigurasi ini dipilih karena lebih dekat dengan skenario inferensi presisi rendah berbasis dukungan komputasi integer dibandingkan 4-bit NF4 yang pada penelitian ini digunakan terutama untuk efisiensi bobot dan memori. Selain itu, pengujian FP32 \textit{strict} dengan TF32 dinonaktifkan juga dilakukan pada beberapa skenario untuk memisahkan hasil FP32 penuh dari kemungkinan optimasi backend berbasis TF32. Oleh karena itu, istilah FP32 \textit{strict} pada bagian ini merujuk pada konfigurasi FP32 dengan \texttt{torch.backends.cuda.matmul.allow\_tf32 = False}, \texttt{torch.backends.cudnn.allow\_tf32 = False}, dan presisi perkalian matriks diatur pada mode tertinggi.
+
+Pengujian tambahan ini tidak menghitung ulang \textit{context precision} dan \textit{context recall}. Kedua metrik tersebut tetap dibaca dari pengujian utama karena CP dan CR berkaitan dengan kualitas \textit{retrieval}, sedangkan pengujian tambahan ini difokuskan pada waktu respons model pada konfigurasi \textit{fixed-size}. Dengan demikian, hasil INT8 pada bagian ini digunakan sebagai pembacaan tambahan terhadap efisiensi inferensi, bukan sebagai pengganti evaluasi kualitas \textit{retrieval}.
+
+\begin{table}[H]
+    \centering
+    \caption{Ruang lingkup pengujian tambahan latency pada konfigurasi \textit{fixed-size}}
+    \label{tab:ruang-lingkup-pengujian-tambahan-latency}
+    \small
+    \begin{tabular}{p{4.0cm} p{4.1cm} p{5.1cm}}
+        \hline
+        \textbf{Kelompok} & \textbf{Konfigurasi} & \textbf{Metrik yang Dibaca} \\
+        \hline
+        Non-RAG multimodal & INT8 WO A16W8 + TF32 ON; pembanding FP16, FP32/FP32 strict, dan 4-bit NF4 & \textit{Cosine similarity} sebagai kualitas pendukung dan \textit{latency} sebagai fokus utama \\
+        RAG \textit{fixed-size} & INT8 WO A16W8 + TF32 ON; pembanding FP16, FP32/FP32 strict, dan 4-bit NF4 & BLEU-1 dan ROUGE-L F1 sebagai kualitas pendukung; \textit{latency} sebagai fokus utama \\
+        FP32 \textit{strict} & TF32 dinonaktifkan pada operasi FP32 & Pembanding untuk membedakan FP32 penuh dari FP32 yang berpotensi memperoleh percepatan backend \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\subsection{Ringkasan Hasil Pengujian Tambahan Latency}
+\label{subsec:ringkasan-pengujian-tambahan-latency}
+
+Tabel~\ref{tab:ringkasan-latency-tambahan-fixed-size} merangkum hasil \textit{latency} pengujian tambahan pada skenario \textit{fixed-size}. Pada skenario audio, pembanding FP32 tetap menggunakan hasil FP32 utama karena hasil tersebut sudah menunjukkan karakteristik penting berupa keterbatasan pemrosesan dan waktu respons yang tinggi. Sementara itu, pada skenario teks dan citra yang memiliki hasil FP32 awal sangat cepat, pengujian FP32 \textit{strict} digunakan untuk membaca pengaruh penonaktifan TF32.
+
+\begin{table}[H]
+    \centering
+    \caption{Ringkasan latency pengujian tambahan pada konfigurasi \textit{fixed-size}}
+    \label{tab:ringkasan-latency-tambahan-fixed-size}
+    \scriptsize
+    \setlength{\tabcolsep}{2.8pt}
+    \begin{tabular}{p{3.1cm} c c c c p{4.0cm}}
+        \hline
+        \textbf{Skenario} & \textbf{INT8 WO} & \textbf{FP16} & \textbf{FP32/FP32 Strict} & \textbf{4-bit NF4} & \textbf{Urutan Latency} \\
+        \hline
+        \textit{Text-only RAG fixed-size} & 0.9000 & 1.0874 & 2.1554 & 2.9835 & INT8 WO $<$ FP16 $<$ FP32 strict $<$ 4-bit NF4 \\
+        \textit{Image-only} & 3.8000 & 5.8399 & 7.0000 & 10.3884 & INT8 WO $<$ FP16 $<$ FP32 strict $<$ 4-bit NF4 \\
+        \textit{Audio-only} & 1.4719 & 17.2661 & 58.1765 & 2.5003 & INT8 WO $<$ 4-bit NF4 $<$ FP16 $<$ FP32 \\
+        \textit{Text-image RAG fixed-size} & 2.0850 & 2.4276 & 17.4636 & 3.6631 & INT8 WO $<$ FP16 $<$ 4-bit NF4 $<$ FP32 strict \\
+        \textit{Text-audio RAG fixed-size} & 3.4230 & 19.7073 & 59.4643 & 5.0453 & INT8 WO $<$ 4-bit NF4 $<$ FP16 $<$ FP32 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4_revisi_latency_int8/perbandingan_latency_tambahan_fixed_size.png}{0.95\textwidth}{Perbandingan \textit{latency} pengujian tambahan pada konfigurasi \textit{fixed-size}.}{fig:perbandingan-latency-tambahan-fixed-size}
+
+Berdasarkan Tabel~\ref{tab:ringkasan-latency-tambahan-fixed-size} dan Gambar~\ref{fig:perbandingan-latency-tambahan-fixed-size}, konfigurasi INT8 WO A16W8 + TF32 ON menghasilkan \textit{latency} terendah pada seluruh skenario tambahan yang diuji. Pada \textit{text-only RAG fixed-size}, INT8 memperoleh \textit{latency} 0.9000 detik. Pada \textit{image-only}, INT8 memperoleh \textit{latency} 3.8000 detik. Pada \textit{audio-only}, INT8 memperoleh \textit{latency} 1.4719 detik. Pada \textit{text-image RAG fixed-size}, INT8 memperoleh \textit{latency} 2.0850 detik. Pada \textit{text-audio RAG fixed-size}, INT8 memperoleh \textit{latency} 3.4230 detik. Hasil ini menunjukkan bahwa INT8 \textit{weight-only} dapat memberikan efisiensi waktu respons yang konsisten pada konfigurasi utama sistem.
+
+\subsection{Hasil INT8 pada Setiap Skenario Fixed-Size}
+\label{subsec:hasil-int8-setiap-skenario-fixed-size}
+
+Tabel~\ref{tab:ringkasan-kualitas-int8-fixed-size} menunjukkan skor kualitas pendukung pada pengujian INT8. Pada skenario RAG, kualitas dibaca menggunakan BLEU-1 dan ROUGE-L F1. Pada skenario non-RAG multimodal, kualitas dibaca menggunakan \textit{cosine similarity}. Nilai CP dan CR tidak ditampilkan karena tidak dihitung ulang pada pengujian tambahan.
+
+\begin{table}[H]
+    \centering
+    \caption{Ringkasan kualitas pendukung dan latency pada pengujian INT8 fixed-size}
+    \label{tab:ringkasan-kualitas-int8-fixed-size}
+    \small
+    \begin{tabular}{p{4.2cm} c c c}
+        \hline
+        \textbf{Skenario} & \textbf{BLEU-1 / Cosine} & \textbf{ROUGE-L F1} & \textbf{Latency (s)} \\
+        \hline
+        \textit{Text-only RAG fixed-size} & 0.5002 & 0.6049 & 0.9000 \\
+        \textit{Image-only} & 0.7444 & -- & 3.8000 \\
+        \textit{Audio-only} & 0.6502 & -- & 1.4719 \\
+        \textit{Text-image RAG fixed-size} & 0.3693 & 0.3768 & 2.0850 \\
+        \textit{Text-audio RAG fixed-size} & 0.4758 & 0.5406 & 3.4230 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4_revisi_latency_int8/ringkasan_kualitas_int8_fixed_size.png}{0.90\textwidth}{Ringkasan skor kualitas utama pada pengujian INT8.}{fig:ringkasan-kualitas-int8-fixed-size}
+
+Hasil pada Tabel~\ref{tab:ringkasan-kualitas-int8-fixed-size} menunjukkan bahwa INT8 tidak selalu menghasilkan kualitas keluaran tertinggi, tetapi mampu memberikan waktu respons yang rendah. Pada \textit{text-only RAG fixed-size}, kualitas INT8 berada di bawah FP16 pada pengujian utama, tetapi \textit{latency}-nya lebih rendah. Pada \textit{image-only} dan \textit{audio-only}, INT8 menghasilkan skor semantik yang kompetitif dan bahkan menjadi konfigurasi dengan skor rata-rata tertinggi pada pengujian tambahan. Pada \textit{text-image RAG fixed-size}, INT8 menurunkan \textit{latency}, tetapi kualitas jawaban masih lebih rendah dibanding FP16. Pada \textit{text-audio RAG fixed-size}, INT8 menjadi konfigurasi tercepat sekaligus mempertahankan kualitas keluaran yang kompetitif dibanding 4-bit NF4.
+
+\subsection{Analisis Latency Text-Only RAG Fixed-Size}
+\label{subsec:latency-tambahan-text-only-fixed}
+
+Pada \textit{text-only RAG fixed-size}, INT8 WO A16W8 + TF32 ON memperoleh \textit{latency} 0.9000 detik. Nilai ini lebih rendah dibanding FP16 sebesar 1.0874 detik, FP32 \textit{strict} sebesar 2.1554 detik, dan 4-bit NF4 sebesar 2.9835 detik. Dengan demikian, pada skenario teks, INT8 menjadi konfigurasi paling efisien dari sisi waktu respons. Namun, hasil kualitas utama tetap menunjukkan bahwa FP16 lebih kuat untuk kualitas jawaban karena memperoleh BLEU-1 dan ROUGE-L F1 lebih tinggi pada pengujian utama.
+
+\babempatgambar{gambar/bab4_revisi_latency_int8/text_only_rag_fixed_size_latency_revisi.png}{0.85\textwidth}{Perbandingan \textit{latency} tambahan pada \textit{text-only RAG fixed-size}.}{fig:latency-tambahan-text-only-fixed}
+
+\subsection{Analisis Latency Image-Only}
+\label{subsec:latency-tambahan-image-only}
+
+Pada skenario \textit{image-only}, INT8 WO A16W8 + TF32 ON memperoleh \textit{latency} 3.8000 detik. Nilai ini lebih rendah dibanding FP16 sebesar 5.8399 detik, FP32 \textit{strict} sebesar 7.0000 detik, dan 4-bit NF4 sebesar 10.3884 detik. Selain itu, INT8 memperoleh \textit{cosine similarity} sebesar 0.7444, lebih tinggi dibanding konfigurasi lain pada pengujian ini. Hasil tersebut menunjukkan bahwa pada pemahaman citra secara mandiri, INT8 memberikan kombinasi yang baik antara kualitas semantik dan waktu respons.
+
+\babempatgambar{gambar/bab4_revisi_latency_int8/image_only_latency_revisi.png}{0.85\textwidth}{Perbandingan \textit{latency} tambahan pada skenario \textit{image-only}.}{fig:latency-tambahan-image-only}
+
+\subsection{Analisis Latency Audio-Only}
+\label{subsec:latency-tambahan-audio-only}
+
+Pada skenario \textit{audio-only}, INT8 WO A16W8 + TF32 ON memperoleh \textit{latency} 1.4719 detik dan \textit{cosine similarity} sebesar 0.6502. Nilai \textit{latency} ini lebih rendah dibanding 4-bit NF4 sebesar 2.5003 detik, FP16 sebesar 17.2661 detik, dan FP32 sebesar 58.1765 detik pada hasil utama. Hasil ini menunjukkan bahwa INT8 sangat efektif pada model audio karena mampu menurunkan waktu respons tanpa mengorbankan kualitas semantik keluaran secara signifikan.
+
+\babempatgambar{gambar/bab4_revisi_latency_int8/audio_only_latency_revisi.png}{0.85\textwidth}{Perbandingan \textit{latency} tambahan pada skenario \textit{audio-only}.}{fig:latency-tambahan-audio-only}
+
+\subsection{Analisis Latency Text-Image RAG Fixed-Size}
+\label{subsec:latency-tambahan-text-image-fixed}
+
+Pada \textit{text-image RAG fixed-size}, INT8 WO A16W8 + TF32 ON memperoleh \textit{latency} 2.0850 detik. Nilai ini lebih rendah dibanding FP16 sebesar 2.4276 detik, 4-bit NF4 sebesar 3.6631 detik, dan FP32 \textit{strict} sebesar 17.4636 detik. Akan tetapi, dari sisi kualitas jawaban, FP16 tetap menjadi konfigurasi yang lebih kuat karena memperoleh BLEU-1 dan ROUGE-L F1 tertinggi pada pengujian utama. Dengan demikian, INT8 lebih sesuai ketika prioritasnya adalah waktu respons, sedangkan FP16 lebih sesuai ketika prioritasnya adalah kualitas jawaban.
+
+\babempatgambar{gambar/bab4_revisi_latency_int8/text_image_rag_fixed_size_latency_revisi.png}{0.85\textwidth}{Perbandingan \textit{latency} tambahan pada \textit{text-image RAG fixed-size}.}{fig:latency-tambahan-text-image-fixed}
+
+\subsection{Analisis Latency Text-Audio RAG Fixed-Size}
+\label{subsec:latency-tambahan-text-audio-fixed}
+
+Pada \textit{text-audio RAG fixed-size}, INT8 WO A16W8 + TF32 ON memperoleh \textit{latency} 3.4230 detik. Nilai ini lebih rendah dibanding 4-bit NF4 sebesar 5.0453 detik, FP16 sebesar 19.7073 detik, dan FP32 sebesar 59.4643 detik pada hasil utama. Dari sisi kualitas, INT8 memperoleh BLEU-1 sebesar 0.4758 dan ROUGE-L F1 sebesar 0.5406. Nilai ini kompetitif terhadap 4-bit NF4 dan lebih tinggi dibanding FP16 pada pengujian utama. Dengan demikian, pada skenario \textit{text-audio RAG fixed-size}, INT8 menjadi konfigurasi paling efisien dari sisi waktu respons sekaligus tetap memberikan kualitas keluaran yang kompetitif.
+
+\babempatgambar{gambar/bab4_revisi_latency_int8/text_audio_rag_fixed_size_latency_revisi.png}{0.85\textwidth}{Perbandingan \textit{latency} tambahan pada \textit{text-audio RAG fixed-size}.}{fig:latency-tambahan-text-audio-fixed}
+
+\subsection{Pembacaan FP32 Awal dan FP32 Strict}
+\label{subsec:pembacaan-fp32-awal-dan-strict}
+
+Hasil pengujian tambahan menunjukkan bahwa FP32 awal tidak boleh langsung ditafsirkan sebagai FP32 penuh yang bebas dari optimasi backend. Pada beberapa skenario, FP32 awal menghasilkan \textit{latency} yang sangat rendah, bahkan lebih rendah dibanding FP16. Setelah FP32 diuji ulang dalam mode \textit{strict} dengan TF32 dinonaktifkan, \textit{latency} meningkat pada skenario yang diuji ulang. Hal ini menunjukkan bahwa hasil FP32 awal memiliki indikasi kuat dipengaruhi oleh optimasi backend seperti TF32 atau pengaturan presisi perkalian matriks pada CUDA/PyTorch.
+
+Namun, kesimpulan tersebut tetap perlu dibaca secara hati-hati. Tanpa log konfigurasi backend pada setiap pengujian awal, hasil FP32 awal tidak dapat dinyatakan secara mutlak sebagai TF32. Oleh karena itu, penelitian ini menggunakan istilah FP32 awal untuk hasil pengujian utama sebelumnya dan FP32 \textit{strict} untuk hasil pengujian tambahan dengan TF32 dinonaktifkan. Perbedaan ini digunakan agar pembacaan \textit{latency} lebih transparan dan tidak mencampur FP32 penuh dengan FP32 yang berpotensi memperoleh akselerasi Tensor Core berbasis TF32.
+
+Fenomena FP32 awal yang lebih cepat dibanding FP16 juga dapat terjadi karena \textit{latency} sistem merupakan pengukuran \textit{end-to-end}. Nilai \textit{latency} tidak hanya dipengaruhi oleh format representasi numerik, tetapi juga oleh panjang keluaran, pemilihan kernel, proses \textit{preprocessing}, pemindahan data CPU--GPU, penggunaan \textit{cache}, konfigurasi \textit{attention}, dan kemungkinan optimasi backend. Dengan demikian, hasil pengujian tambahan memperjelas bahwa perbandingan konfigurasi representasi numerik perlu dibaca berdasarkan implementasi pipeline yang digunakan, bukan hanya berdasarkan asumsi teoritis bahwa satu format presisi selalu lebih cepat dari format lainnya.
+
+% =========================================================
+\section{Hasil Pengujian RAG dengan Konfigurasi Chunking Pembanding Recursive}
+\label{sec:hasil-rag-recursive}
+
+Bagian ini membahas hasil pengujian RAG dengan konfigurasi \textit{recursive chunking}. Konfigurasi ini digunakan sebagai pembanding terhadap konfigurasi utama \textit{fixed-size}. Berbeda dari konfigurasi \textit{fixed-size} yang membagi dokumen berdasarkan ukuran karakter tetap dengan mempertahankan struktur paragraf, konfigurasi \textit{recursive} membagi teks secara hierarkis berdasarkan separator tertentu sehingga menghasilkan potongan konteks yang lebih granular. Hasil pada bagian ini digunakan untuk melihat apakah konfigurasi \textit{recursive} memberikan perubahan terhadap kualitas \textit{retrieval}, kualitas jawaban, dan \textit{latency}.
+
+Pengujian pada bagian ini dilakukan terhadap tiga skenario RAG, yaitu \textit{text-only RAG recursive}, \textit{text-image RAG recursive}, dan \textit{text-audio RAG recursive}. Setiap skenario diuji menggunakan tiga konfigurasi representasi numerik model, yaitu FP32, FP16, dan 4-bit NF4. Metrik yang digunakan sama dengan pengujian \textit{fixed-size}, yaitu BLEU-1, ROUGE-L F1, \textit{context precision}, \textit{context recall}, dan \textit{latency}. Dengan demikian, hasil pada bagian ini dapat dibandingkan secara konseptual dengan hasil pengujian pada konfigurasi \textit{fixed-size}.
+
+\subsection{Text-Only RAG Recursive}
+\label{subsec:hasil-text-only-recursive}
+
+Skenario \textit{text-only RAG recursive} digunakan untuk mengevaluasi kemampuan sistem dalam menghasilkan jawaban berdasarkan pertanyaan teks dan konteks dokumen hasil \textit{retrieval} pada indeks recursive. Data uji, \textit{ground truth}, nilai Top-$k$, dan ambang relevansi dipertahankan sama, sedangkan indeks yang digunakan adalah indeks hasil \textit{recursive chunking}. Dengan demikian, perbedaan hasil pada skenario ini terutama merepresentasikan pengaruh konfigurasi \textit{chunking} dan konfigurasi representasi numerik model terhadap kualitas jawaban, kualitas konteks, dan waktu respons.
+
+\babempatgambar{gambar/bab4new/recursive_text_only_bleu1_per_query.png}{\textwidth}{Perbandingan BLEU-1 per data pada skenario \textit{text-only RAG recursive}.}{fig:recursive-text-only-bleu1-per-query}
+
+Gambar~\ref{fig:recursive-text-only-bleu1-per-query} menunjukkan nilai BLEU-1 pada setiap data uji. FP32 dan FP16 menghasilkan pola nilai yang sama pada seluruh data, sedangkan 4-bit NF4 menunjukkan nilai yang sedikit lebih rendah pada beberapa data. Hal ini menunjukkan bahwa pada skenario \textit{text-only RAG recursive}, FP32 dan FP16 menghasilkan jawaban dengan kecocokan unigram yang setara terhadap jawaban referensi.
+
+\babempatgambar{gambar/bab4new/recursive_text_only_rouge_l_f1_per_query.png}{\textwidth}{Perbandingan ROUGE-L F1 per data pada skenario \textit{text-only RAG recursive}.}{fig:recursive-text-only-rouge-l-f1-per-query}
+
+Gambar~\ref{fig:recursive-text-only-rouge-l-f1-per-query} menunjukkan nilai ROUGE-L F1 pada setiap data uji. Pola ROUGE-L F1 sejalan dengan BLEU-1, yaitu FP32 dan FP16 memiliki nilai yang sama, sedangkan 4-bit NF4 cenderung lebih rendah. Hal ini menunjukkan bahwa konfigurasi 4-bit NF4 tidak hanya menghasilkan kecocokan kata yang sedikit lebih rendah, tetapi juga memengaruhi kesesuaian urutan informasi dalam jawaban akhir.
+
+\babempatgambar{gambar/bab4new/recursive_text_only_context_precision_per_query.png}{\textwidth}{Perbandingan \textit{context precision} per data pada skenario \textit{text-only RAG recursive}.}{fig:recursive-text-only-cp-per-query}
+
+Gambar~\ref{fig:recursive-text-only-cp-per-query} menunjukkan nilai \textit{context precision} pada setiap data uji. Nilai \textit{context precision} pada ketiga konfigurasi berada pada rentang tinggi, meskipun FP32 memiliki rata-rata sedikit lebih tinggi dibandingkan FP16 dan 4-bit NF4. Hal ini menunjukkan bahwa konteks hasil \textit{retrieval} pada indeks recursive umumnya tetap relevan terhadap pertanyaan.
+
+\babempatgambar{gambar/bab4new/recursive_text_only_context_recall_per_query.png}{\textwidth}{Perbandingan \textit{context recall} per data pada skenario \textit{text-only RAG recursive}.}{fig:recursive-text-only-cr-per-query}
+
+Gambar~\ref{fig:recursive-text-only-cr-per-query} menunjukkan nilai \textit{context recall} pada setiap data uji. Ketiga konfigurasi memperoleh rata-rata \textit{context recall} yang sama. Hal ini menunjukkan bahwa pada skenario \textit{text-only RAG recursive}, cakupan informasi penting dalam konteks hasil \textit{retrieval} relatif stabil terhadap perubahan konfigurasi representasi numerik model.
+
+\babempatgambar{gambar/bab4new/recursive_text_only_latency_per_query.png}{\textwidth}{Perbandingan \textit{latency} per data pada skenario \textit{text-only RAG recursive}.}{fig:recursive-text-only-latency-per-query}
+
+Gambar~\ref{fig:recursive-text-only-latency-per-query} menunjukkan \textit{latency} pada setiap data uji. FP32 menghasilkan waktu respons paling rendah, diikuti oleh FP16 dan 4-bit NF4. Pola ini menunjukkan bahwa pada skenario teks, penggunaan 4-bit NF4 tidak otomatis menghasilkan inferensi yang lebih cepat karena adanya overhead kuantisasi dan dekuantisasi.
+
+\begin{table}[H]
+    \centering
+    \caption{Rata-rata hasil pengujian \textit{text-only RAG recursive}}
+    \label{tab:recursive-text-only-mean}
+    \small
+    \begin{tabular}{l c c c c c c}
+        \hline
+        \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{BLEU-1} & \textbf{ROUGE-L F1} & \textbf{CP} & \textbf{CR} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        FP32 & 10/10 & 0.6697 & 0.7244 & 0.8822 & 0.9000 & 0.5469 \\
+        FP16 & 10/10 & 0.6697 & 0.7244 & 0.8739 & 0.9000 & 1.0826 \\
+        4-bit NF4 & 10/10 & 0.6287 & 0.6679 & 0.8739 & 0.9000 & 3.1577 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/recursive_text_only_mean_quality.png}{0.90\textwidth}{Perbandingan rata-rata BLEU-1, ROUGE-L F1, \textit{context precision}, dan \textit{context recall} pada skenario \textit{text-only RAG recursive}.}{fig:recursive-text-only-mean-quality}
+
+\babempatgambar{gambar/bab4new/recursive_text_only_mean_latency.png}{0.78\textwidth}{Perbandingan rata-rata \textit{latency} pada skenario \textit{text-only RAG recursive}.}{fig:recursive-text-only-mean-latency}
+
+Berdasarkan Tabel~\ref{tab:recursive-text-only-mean}, FP32 dan FP16 memperoleh nilai BLEU-1 dan ROUGE-L F1 yang sama, yaitu BLEU-1 sebesar 0.6697 dan ROUGE-L F1 sebesar 0.7244. Nilai tersebut lebih tinggi dibandingkan 4-bit NF4 yang memperoleh BLEU-1 sebesar 0.6287 dan ROUGE-L F1 sebesar 0.6679. Dari sisi kualitas \textit{retrieval}, FP32 memperoleh \textit{context precision} tertinggi sebesar 0.8822, sedangkan FP16 dan 4-bit NF4 memperoleh nilai yang sama, yaitu 0.8739. Nilai \textit{context recall} pada ketiga konfigurasi sama, yaitu 0.9000.
+
+Dari sisi \textit{latency}, FP32 memperoleh waktu respons paling rendah, yaitu 0.5469 detik. FP16 membutuhkan 1.0826 detik, sedangkan 4-bit NF4 membutuhkan 3.1577 detik. Dengan demikian, pada skenario \textit{text-only RAG recursive}, FP32 menjadi konfigurasi paling efisien dari sisi waktu respons, sementara FP32 dan FP16 menjadi konfigurasi terbaik dari sisi kualitas jawaban. Konfigurasi 4-bit NF4 tetap menghasilkan nilai \textit{context recall} yang sama, tetapi memiliki kualitas jawaban dan \textit{latency} yang lebih rendah dibandingkan FP32 dan FP16.
+
+\subsection{Text-Image RAG Recursive}
+\label{subsec:hasil-text-image-recursive}
+
+Skenario \textit{text-image RAG recursive} digunakan untuk mengevaluasi kemampuan sistem dalam menghasilkan jawaban berdasarkan pertanyaan teks, informasi visual dari citra, dan konteks dokumen hasil \textit{retrieval} pada indeks recursive. Pada skenario ini, jawaban akhir tidak hanya dipengaruhi oleh pemahaman citra, tetapi juga oleh kualitas konteks hasil \textit{retrieval} dan kemampuan model dalam menggabungkan informasi visual dengan informasi tekstual.
+
+\babempatgambar{gambar/bab4new/recursive_text_image_bleu1_per_query.png}{\textwidth}{Perbandingan BLEU-1 per data pada skenario \textit{text-image RAG recursive}.}{fig:recursive-text-image-bleu1-per-query}
+
+Gambar~\ref{fig:recursive-text-image-bleu1-per-query} menunjukkan nilai BLEU-1 pada setiap data uji. FP32 menghasilkan nilai rata-rata BLEU-1 tertinggi, sedangkan FP16 dan 4-bit NF4 memiliki nilai yang lebih rendah. Hasil ini menunjukkan bahwa pada skenario \textit{text-image RAG recursive}, konfigurasi FP32 menghasilkan jawaban dengan kecocokan unigram yang lebih dekat terhadap \textit{ground truth} dibandingkan konfigurasi lainnya.
+
+\babempatgambar{gambar/bab4new/recursive_text_image_rouge_l_f1_per_query.png}{\textwidth}{Perbandingan ROUGE-L F1 per data pada skenario \textit{text-image RAG recursive}.}{fig:recursive-text-image-rouge-l-f1-per-query}
+
+Gambar~\ref{fig:recursive-text-image-rouge-l-f1-per-query} menunjukkan nilai ROUGE-L F1 pada setiap data uji. FP32 kembali memperoleh rata-rata tertinggi, diikuti oleh FP16 dan 4-bit NF4. Hal ini menunjukkan bahwa pada konfigurasi recursive, FP32 lebih mampu mempertahankan urutan informasi jawaban yang sesuai dengan jawaban referensi pada skenario \textit{text-image RAG}.
+
+\babempatgambar{gambar/bab4new/recursive_text_image_context_precision_per_query.png}{\textwidth}{Perbandingan \textit{context precision} per data pada skenario \textit{text-image RAG recursive}.}{fig:recursive-text-image-cp-per-query}
+
+Gambar~\ref{fig:recursive-text-image-cp-per-query} menunjukkan nilai \textit{context precision} pada setiap data uji. Nilai \textit{context precision} pada skenario ini relatif lebih rendah dibandingkan skenario \textit{text-only RAG recursive}. Hal ini menunjukkan bahwa pencarian konteks pada pertanyaan yang melibatkan citra lebih kompleks, karena sistem perlu menghubungkan informasi visual dengan informasi dokumen yang relevan.
+
+\babempatgambar{gambar/bab4new/recursive_text_image_context_recall_per_query.png}{\textwidth}{Perbandingan \textit{context recall} per data pada skenario \textit{text-image RAG recursive}.}{fig:recursive-text-image-cr-per-query}
+
+Gambar~\ref{fig:recursive-text-image-cr-per-query} menunjukkan nilai \textit{context recall} pada setiap data uji. FP16 dan 4-bit NF4 memperoleh nilai \textit{context recall} rata-rata lebih tinggi dibandingkan FP32. Hal ini menunjukkan bahwa pada konfigurasi FP16 dan 4-bit NF4, konteks yang digunakan lebih banyak mencakup informasi penting yang dibutuhkan untuk menjawab pertanyaan, meskipun presisi konteksnya tidak lebih tinggi dibandingkan FP32.
+
+\babempatgambar{gambar/bab4new/recursive_text_image_latency_per_query.png}{\textwidth}{Perbandingan \textit{latency} per data pada skenario \textit{text-image RAG recursive}.}{fig:recursive-text-image-latency-per-query}
+
+Gambar~\ref{fig:recursive-text-image-latency-per-query} menunjukkan \textit{latency} pada setiap data uji. FP32 menghasilkan waktu respons paling rendah, diikuti oleh FP16 dan 4-bit NF4. Hasil ini kembali menunjukkan bahwa konfigurasi 4-bit NF4 tidak otomatis menghasilkan waktu respons lebih rendah pada skenario berbasis citra.
+
+\begin{table}[H]
+    \centering
+    \caption{Rata-rata hasil pengujian \textit{text-image RAG recursive}}
+    \label{tab:recursive-text-image-mean}
+    \small
+    \begin{tabular}{l c c c c c c}
+        \hline
+        \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{BLEU-1} & \textbf{ROUGE-L F1} & \textbf{CP} & \textbf{CR} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        FP32 & 10/10 & 0.5897 & 0.5638 & 0.3922 & 0.4833 & 1.2388 \\
+        FP16 & 10/10 & 0.4594 & 0.5160 & 0.3767 & 0.6000 & 1.7028 \\
+        4-bit NF4 & 10/10 & 0.3280 & 0.4490 & 0.3767 & 0.6000 & 3.0000 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/recursive_text_image_mean_quality.png}{0.90\textwidth}{Perbandingan rata-rata BLEU-1, ROUGE-L F1, \textit{context precision}, dan \textit{context recall} pada skenario \textit{text-image RAG recursive}.}{fig:recursive-text-image-mean-quality}
+
+\babempatgambar{gambar/bab4new/recursive_text_image_mean_latency.png}{0.78\textwidth}{Perbandingan rata-rata \textit{latency} pada skenario \textit{text-image RAG recursive}.}{fig:recursive-text-image-mean-latency}
+
+Berdasarkan Tabel~\ref{tab:recursive-text-image-mean}, FP32 memperoleh nilai BLEU-1 tertinggi sebesar 0.5897 dan ROUGE-L F1 tertinggi sebesar 0.5638. FP16 memperoleh BLEU-1 sebesar 0.4594 dan ROUGE-L F1 sebesar 0.5160, sedangkan 4-bit NF4 memperoleh BLEU-1 sebesar 0.3280 dan ROUGE-L F1 sebesar 0.4490. Hasil ini menunjukkan bahwa pada skenario \textit{text-image RAG recursive}, FP32 menghasilkan kualitas jawaban tertinggi berdasarkan metrik BLEU-1 dan ROUGE-L F1.
+
+Dari sisi kualitas \textit{retrieval}, FP32 memperoleh \textit{context precision} tertinggi sebesar 0.3922, sedangkan FP16 dan 4-bit NF4 memperoleh nilai yang sama, yaitu 0.3767. Namun, FP16 dan 4-bit NF4 memperoleh \textit{context recall} lebih tinggi, yaitu 0.6000, dibandingkan FP32 sebesar 0.4833. Pola ini menunjukkan bahwa FP32 lebih unggul dari sisi presisi konteks, sedangkan FP16 dan 4-bit NF4 memiliki cakupan konteks yang lebih tinggi.
+
+Dari sisi \textit{latency}, FP32 kembali menjadi konfigurasi tercepat dengan rata-rata 1.2388 detik. FP16 membutuhkan 1.7028 detik, sedangkan 4-bit NF4 membutuhkan 3.0000 detik. Dengan demikian, pada skenario \textit{text-image RAG recursive}, FP32 menjadi konfigurasi paling baik dari sisi kualitas jawaban dan waktu respons, sedangkan FP16 dan 4-bit NF4 lebih unggul pada aspek \textit{context recall}.
+
+\subsection{Text-Audio RAG Recursive}
+\label{subsec:hasil-text-audio-recursive}
+
+Skenario \textit{text-audio RAG recursive} digunakan untuk mengevaluasi kemampuan sistem dalam menghasilkan jawaban berdasarkan pertanyaan teks, konteks audio, dan konteks dokumen hasil \textit{retrieval} pada indeks recursive. Pada skenario ini, audio terlebih dahulu diproses menjadi konteks tekstual, kemudian konteks tersebut digunakan bersama pertanyaan dan konteks dokumen hasil \textit{retrieval} untuk menghasilkan jawaban akhir. Skenario ini memiliki kebutuhan komputasi yang lebih besar dibandingkan skenario teks dan citra karena melibatkan pemrosesan model audio.
+
+\babempatgambar{gambar/bab4new/recursive_text_audio_bleu1_per_query.png}{\textwidth}{Perbandingan BLEU-1 per data pada skenario \textit{text-audio RAG recursive}.}{fig:recursive-text-audio-bleu1-per-query}
+
+Gambar~\ref{fig:recursive-text-audio-bleu1-per-query} menunjukkan nilai BLEU-1 pada setiap data uji. Pada konfigurasi FP32, hanya sebagian data yang berhasil diproses karena beberapa data mengalami \textit{OutOfMemoryError}. Oleh karena itu, nilai FP32 hanya dapat dianalisis pada data yang valid. Pada konfigurasi yang berhasil memproses seluruh data, 4-bit NF4 memperoleh rata-rata BLEU-1 sedikit lebih tinggi dibandingkan FP16.
+
+\babempatgambar{gambar/bab4new/recursive_text_audio_rouge_l_f1_per_query.png}{\textwidth}{Perbandingan ROUGE-L F1 per data pada skenario \textit{text-audio RAG recursive}.}{fig:recursive-text-audio-rouge-l-f1-per-query}
+
+Gambar~\ref{fig:recursive-text-audio-rouge-l-f1-per-query} menunjukkan nilai ROUGE-L F1 pada setiap data uji. Pola yang muncul relatif sejalan dengan BLEU-1. Konfigurasi 4-bit NF4 memperoleh rata-rata ROUGE-L F1 sedikit lebih tinggi dibandingkan FP16, sedangkan FP32 hanya dapat dibandingkan secara terbatas karena jumlah data validnya lebih sedikit.
+
+\babempatgambar{gambar/bab4new/recursive_text_audio_context_precision_per_query.png}{\textwidth}{Perbandingan \textit{context precision} per data pada skenario \textit{text-audio RAG recursive}.}{fig:recursive-text-audio-cp-per-query}
+
+Gambar~\ref{fig:recursive-text-audio-cp-per-query} menunjukkan nilai \textit{context precision} pada setiap data uji. FP32 memperoleh nilai rata-rata \textit{context precision} tertinggi pada data yang berhasil diproses. Namun, hasil FP32 perlu dibaca secara hati-hati karena hanya dihitung dari data yang valid. Pada konfigurasi yang berhasil memproses seluruh data, FP16 memiliki \textit{context precision} lebih tinggi dibandingkan 4-bit NF4.
+
+\babempatgambar{gambar/bab4new/recursive_text_audio_context_recall_per_query.png}{\textwidth}{Perbandingan \textit{context recall} per data pada skenario \textit{text-audio RAG recursive}.}{fig:recursive-text-audio-cr-per-query}
+
+Gambar~\ref{fig:recursive-text-audio-cr-per-query} menunjukkan nilai \textit{context recall} pada setiap data uji. FP32 memperoleh nilai \textit{context recall} rata-rata sebesar 1.0000 pada data yang berhasil diproses. Pada konfigurasi yang berhasil memproses seluruh data, 4-bit NF4 memperoleh \textit{context recall} lebih tinggi dibandingkan FP16.
+
+\babempatgambar{gambar/bab4new/recursive_text_audio_latency_per_query.png}{\textwidth}{Perbandingan \textit{latency} per data pada skenario \textit{text-audio RAG recursive}.}{fig:recursive-text-audio-latency-per-query}
+
+Gambar~\ref{fig:recursive-text-audio-latency-per-query} menunjukkan \textit{latency} pada setiap data uji. FP32 memiliki waktu respons paling tinggi dan hanya berhasil pada sebagian data. FP16 juga memiliki \textit{latency} yang relatif tinggi karena proses audio membutuhkan komputasi besar. Sebaliknya, 4-bit NF4 menghasilkan \textit{latency} paling rendah pada seluruh data uji yang berhasil diproses.
+
+\begin{table}[H]
+    \centering
+    \caption{Rata-rata hasil pengujian \textit{text-audio RAG recursive}}
+    \label{tab:recursive-text-audio-mean}
+    \small
+    \begin{tabular}{l c c c c c c}
+        \hline
+        \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{BLEU-1} & \textbf{ROUGE-L F1} & \textbf{CP} & \textbf{CR} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        FP32 & 4/10 & 0.2863 & 0.3109 & 0.7917 & 1.0000 & 58.8918 \\
+        FP16 & 10/10 & 0.3322 & 0.3722 & 0.7250 & 0.7000 & 20.7800 \\
+        4-bit NF4 & 10/10 & 0.3395 & 0.3732 & 0.6283 & 0.8000 & 6.2795 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/recursive_text_audio_mean_quality.png}{0.90\textwidth}{Perbandingan rata-rata BLEU-1, ROUGE-L F1, \textit{context precision}, dan \textit{context recall} pada skenario \textit{text-audio RAG recursive}.}{fig:recursive-text-audio-mean-quality}
+
+\babempatgambar{gambar/bab4new/recursive_text_audio_mean_latency.png}{0.78\textwidth}{Perbandingan rata-rata \textit{latency} pada skenario \textit{text-audio RAG recursive}.}{fig:recursive-text-audio-mean-latency}
+
+Berdasarkan Tabel~\ref{tab:recursive-text-audio-mean}, FP32 hanya berhasil memproses 4 dari 10 data. Enam data lainnya mengalami \textit{OutOfMemoryError}, sehingga rata-rata FP32 hanya dihitung dari data yang berhasil diproses. Kondisi ini menunjukkan bahwa penggunaan FP32 pada skenario \textit{text-audio RAG recursive} tidak stabil pada perangkat pengujian dengan keterbatasan VRAM.
+
+Dari sisi kualitas jawaban, 4-bit NF4 memperoleh BLEU-1 tertinggi sebesar 0.3395 dan ROUGE-L F1 tertinggi sebesar 0.3732. FP16 memperoleh BLEU-1 sebesar 0.3322 dan ROUGE-L F1 sebesar 0.3722. Perbedaan antara FP16 dan 4-bit NF4 relatif kecil, tetapi 4-bit NF4 tetap menghasilkan nilai rata-rata yang sedikit lebih tinggi. FP32 memperoleh BLEU-1 sebesar 0.2863 dan ROUGE-L F1 sebesar 0.3109 pada data yang berhasil, tetapi hasil tersebut tidak dapat dibandingkan secara setara dengan FP16 dan 4-bit NF4 karena jumlah data validnya lebih sedikit.
+
+Dari sisi kualitas \textit{retrieval}, FP32 memperoleh \textit{context precision} sebesar 0.7917 dan \textit{context recall} sebesar 1.0000 pada data yang valid. Namun, interpretasi FP32 perlu dilakukan secara terbatas karena hanya berhasil pada 4 data. Pada konfigurasi yang berhasil memproses seluruh data, FP16 memiliki \textit{context precision} lebih tinggi, yaitu 0.7250, dibandingkan 4-bit NF4 sebesar 0.6283. Sebaliknya, 4-bit NF4 memiliki \textit{context recall} lebih tinggi, yaitu 0.8000, dibandingkan FP16 sebesar 0.7000.
+
+Dari sisi \textit{latency}, 4-bit NF4 memperoleh waktu respons paling rendah, yaitu 6.2795 detik. FP16 membutuhkan 20.7800 detik, sedangkan FP32 membutuhkan 58.8918 detik pada data yang berhasil. Dengan demikian, pada skenario \textit{text-audio RAG recursive}, 4-bit NF4 menjadi konfigurasi yang paling layak dari sisi efisiensi waktu dan keberhasilan pemrosesan, meskipun kualitas \textit{retrieval}-nya perlu dilihat bersama nilai \textit{context precision} dan \textit{context recall}.
+
+Secara keseluruhan, hasil pengujian dengan konfigurasi \textit{recursive} menunjukkan bahwa konfigurasi terbaik berbeda pada setiap modalitas. Pada \textit{text-only RAG recursive}, FP32 dan FP16 menghasilkan kualitas jawaban yang sama, tetapi FP32 memiliki \textit{latency} paling rendah. Pada \textit{text-image RAG recursive}, FP32 menghasilkan kualitas jawaban dan \textit{latency} terbaik, sementara FP16 dan 4-bit NF4 memiliki \textit{context recall} lebih tinggi. Pada \textit{text-audio RAG recursive}, 4-bit NF4 menjadi konfigurasi paling efisien karena mampu memproses seluruh data dengan \textit{latency} paling rendah. Hasil ini menunjukkan bahwa konfigurasi \textit{recursive} tidak memberikan keuntungan yang seragam pada semua skenario, sehingga interpretasinya perlu dilakukan berdasarkan karakteristik modalitas dan metrik evaluasi yang digunakan.
+
+% =========================================================
+\section{Perbandingan Konfigurasi Chunking}
+\label{sec:perbandingan-konfigurasi-chunking}
+
+Bagian ini membandingkan konfigurasi \textit{fixed-size} sebagai konfigurasi utama dan \textit{recursive} sebagai konfigurasi pembanding. Perbandingan hanya dilakukan pada skenario berbasis RAG karena skenario \textit{image-only} dan \textit{audio-only} tidak menggunakan proses \textit{chunking} dokumen. Skenario yang dibandingkan meliputi \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG}. Metrik yang digunakan dalam perbandingan ini mencakup BLEU-1, ROUGE-L F1, \textit{context precision}, \textit{context recall}, dan \textit{latency}.
+
+Perbandingan ini tidak dimaksudkan untuk menyatakan bahwa satu konfigurasi \textit{chunking} selalu lebih unggul dalam seluruh kondisi, tetapi untuk melihat kecenderungan performa pada setiap modalitas. Hal ini penting karena konfigurasi \textit{fixed-size} dan \textit{recursive} memiliki karakteristik berbeda. Konfigurasi \textit{fixed-size} menghasilkan potongan konteks yang lebih panjang dan stabil, sedangkan konfigurasi \textit{recursive} menghasilkan potongan yang lebih granular berdasarkan separator teks. Perbedaan karakteristik tersebut dapat memengaruhi kualitas konteks hasil \textit{retrieval}, kecukupan informasi dalam konteks, serta waktu respons sistem.
+
+\subsection{Perbandingan Chunking pada Text-Only RAG}
+\label{subsec:perbandingan-chunking-text-only}
+
+\babempatgambar{gambar/bab4new/chunking_text_only_quality.png}{0.90\textwidth}{Perbandingan kualitas dan \textit{retrieval} antara konfigurasi \textit{fixed-size} dan \textit{recursive} pada skenario \textit{text-only RAG}.}{fig:chunking-text-only-quality}
+
+\babempatgambar{gambar/bab4new/chunking_text_only_latency.png}{0.82\textwidth}{Perbandingan \textit{latency} antara konfigurasi \textit{fixed-size} dan \textit{recursive} pada skenario \textit{text-only RAG}.}{fig:chunking-text-only-latency}
+
+Gambar~\ref{fig:chunking-text-only-quality} menunjukkan perbandingan kualitas jawaban dan kualitas \textit{retrieval} antara konfigurasi \textit{fixed-size} dan \textit{recursive} pada skenario \textit{text-only RAG}. Pada konfigurasi \textit{fixed-size}, FP32 dan FP16 memperoleh BLEU-1 sebesar 0.7823 dan ROUGE-L F1 sebesar 0.8510. Nilai tersebut lebih tinggi dibandingkan konfigurasi \textit{recursive}, yang memperoleh BLEU-1 sebesar 0.6697 dan ROUGE-L F1 sebesar 0.7244 pada FP32 dan FP16. Pada 4-bit NF4, \textit{fixed-size} memperoleh BLEU-1 sebesar 0.6249 dan ROUGE-L F1 sebesar 0.7042, sedangkan \textit{recursive} memperoleh BLEU-1 sebesar 0.6287 dan ROUGE-L F1 sebesar 0.6679.
+
+Dari sisi kualitas \textit{retrieval}, konfigurasi \textit{fixed-size} memperoleh \textit{context precision} yang lebih tinggi pada seluruh konfigurasi representasi numerik model. Pada FP32, \textit{fixed-size} memperoleh \textit{context precision} sebesar 0.9560, sedangkan \textit{recursive} memperoleh 0.8822. Pada FP16, \textit{fixed-size} memperoleh 0.9593, sedangkan \textit{recursive} memperoleh 0.8739. Pada 4-bit NF4, \textit{fixed-size} memperoleh 0.9454, sedangkan \textit{recursive} memperoleh 0.8739. Sementara itu, \textit{context recall} pada \textit{recursive} sedikit lebih tinggi, yaitu 0.9000, dibandingkan \textit{fixed-size} sebesar 0.8974 pada seluruh konfigurasi. Perbedaan \textit{context recall} tersebut sangat kecil, sehingga keuntungan utama \textit{recursive} pada skenario ini tidak terlihat signifikan.
+
+Gambar~\ref{fig:chunking-text-only-latency} menunjukkan perbandingan \textit{latency} pada skenario \textit{text-only RAG}. Pada FP32, \textit{recursive} memperoleh \textit{latency} 0.5469 detik, sedikit lebih rendah dibandingkan \textit{fixed-size} sebesar 0.6202 detik. Pada FP16, \textit{fixed-size} dan \textit{recursive} hampir sama, yaitu 1.0874 detik dan 1.0826 detik. Pada 4-bit NF4, \textit{fixed-size} lebih rendah dengan 2.9835 detik dibandingkan \textit{recursive} sebesar 3.1577 detik. Dengan demikian, pada skenario \textit{text-only RAG}, konfigurasi \textit{fixed-size} tetap lebih kuat dari sisi kualitas jawaban dan \textit{context precision}, sedangkan \textit{recursive} hanya menunjukkan sedikit keuntungan pada \textit{latency} FP32 dan \textit{context recall}.
+
+\subsection{Perbandingan Chunking pada Text-Image RAG}
+\label{subsec:perbandingan-chunking-text-image}
+
+\babempatgambar{gambar/bab4new/chunking_text_image_quality.png}{0.90\textwidth}{Perbandingan kualitas dan \textit{retrieval} antara konfigurasi \textit{fixed-size} dan \textit{recursive} pada skenario \textit{text-image RAG}.}{fig:chunking-text-image-quality}
+
+\babempatgambar{gambar/bab4new/chunking_text_image_latency.png}{0.82\textwidth}{Perbandingan \textit{latency} antara konfigurasi \textit{fixed-size} dan \textit{recursive} pada skenario \textit{text-image RAG}.}{fig:chunking-text-image-latency}
+
+Gambar~\ref{fig:chunking-text-image-quality} menunjukkan perbandingan kualitas jawaban dan kualitas \textit{retrieval} pada skenario \textit{text-image RAG}. Pada konfigurasi \textit{fixed-size}, FP16 memperoleh kualitas jawaban tertinggi dengan BLEU-1 sebesar 0.7126 dan ROUGE-L F1 sebesar 0.7594. Nilai ini lebih tinggi dibandingkan seluruh hasil pada konfigurasi \textit{recursive}. Pada \textit{recursive}, FP32 menjadi konfigurasi terbaik dengan BLEU-1 sebesar 0.5897 dan ROUGE-L F1 sebesar 0.5638.
+
+Jika dilihat berdasarkan rata-rata lintas konfigurasi representasi numerik model, \textit{fixed-size} memperoleh BLEU-1 sebesar 0.5700 dan ROUGE-L F1 sebesar 0.6209, sedangkan \textit{recursive} memperoleh BLEU-1 sebesar 0.4590 dan ROUGE-L F1 sebesar 0.5096. Hal ini menunjukkan bahwa pada skenario \textit{text-image RAG}, konfigurasi \textit{fixed-size} lebih kuat dari sisi kualitas jawaban akhir.
+
+Dari sisi kualitas \textit{retrieval}, \textit{fixed-size} juga memperoleh rata-rata \textit{context precision} dan \textit{context recall} yang lebih tinggi. Rata-rata \textit{context precision} \textit{fixed-size} adalah 0.4742, sedangkan \textit{recursive} adalah 0.3819. Rata-rata \textit{context recall} \textit{fixed-size} adalah 0.6333, sedangkan \textit{recursive} adalah 0.5611. Hal ini menunjukkan bahwa pada skenario yang melibatkan citra, potongan konteks yang lebih panjang pada konfigurasi \textit{fixed-size} lebih membantu sistem menyediakan informasi dokumen yang relevan dan cukup untuk mendukung jawaban akhir.
+
+Gambar~\ref{fig:chunking-text-image-latency} menunjukkan bahwa konfigurasi \textit{recursive} memiliki \textit{latency} lebih rendah pada beberapa konfigurasi. Pada FP32, \textit{recursive} memperoleh 1.2388 detik, lebih rendah dibandingkan \textit{fixed-size} sebesar 1.5115 detik. Pada FP16, \textit{recursive} memperoleh 1.7028 detik, lebih rendah dibandingkan \textit{fixed-size} sebesar 2.4276 detik. Pada 4-bit NF4, \textit{recursive} memperoleh 3.0000 detik, lebih rendah dibandingkan \textit{fixed-size} sebesar 3.6631 detik. Dengan demikian, pada skenario \textit{text-image RAG}, \textit{recursive} lebih baik dari sisi \textit{latency}, tetapi \textit{fixed-size} tetap lebih unggul dari sisi kualitas jawaban dan kualitas \textit{retrieval}.
+
+\subsection{Perbandingan Chunking pada Text-Audio RAG}
+\label{subsec:perbandingan-chunking-text-audio}
+
+\babempatgambar{gambar/bab4new/chunking_text_audio_quality.png}{0.90\textwidth}{Perbandingan kualitas dan \textit{retrieval} antara konfigurasi \textit{fixed-size} dan \textit{recursive} pada skenario \textit{text-audio RAG}.}{fig:chunking-text-audio-quality}
+
+\babempatgambar{gambar/bab4new/chunking_text_audio_latency.png}{0.82\textwidth}{Perbandingan \textit{latency} antara konfigurasi \textit{fixed-size} dan \textit{recursive} pada skenario \textit{text-audio RAG}.}{fig:chunking-text-audio-latency}
+
+Gambar~\ref{fig:chunking-text-audio-quality} menunjukkan perbandingan kualitas jawaban dan kualitas \textit{retrieval} pada skenario \textit{text-audio RAG}. Pada skenario ini, FP32 pada kedua konfigurasi \textit{chunking} hanya berhasil memproses 4 dari 10 data karena sebagian data mengalami \textit{OutOfMemoryError}. Oleh karena itu, nilai FP32 perlu dibaca secara hati-hati karena rata-ratanya hanya dihitung dari data yang berhasil diproses.
+
+Secara umum, konfigurasi \textit{fixed-size} menghasilkan kualitas jawaban yang lebih tinggi dibandingkan \textit{recursive}. Rata-rata BLEU-1 lintas konfigurasi representasi numerik model pada \textit{fixed-size} adalah 0.4300, sedangkan pada \textit{recursive} adalah 0.3193. Rata-rata ROUGE-L F1 pada \textit{fixed-size} adalah 0.4533, sedangkan pada \textit{recursive} adalah 0.3521. Pada konfigurasi 4-bit NF4, \textit{fixed-size} memperoleh BLEU-1 sebesar 0.4782 dan ROUGE-L F1 sebesar 0.5182, sedangkan \textit{recursive} memperoleh BLEU-1 sebesar 0.3395 dan ROUGE-L F1 sebesar 0.3732. Hal ini menunjukkan bahwa pada skenario audio, konfigurasi \textit{fixed-size} lebih mendukung pembentukan jawaban akhir yang dekat dengan referensi.
+
+Dari sisi kualitas \textit{retrieval}, \textit{fixed-size} juga memperoleh rata-rata yang lebih tinggi. Rata-rata \textit{context precision} \textit{fixed-size} adalah 0.7850, sedangkan \textit{recursive} adalah 0.7150. Rata-rata \textit{context recall} \textit{fixed-size} adalah 0.9133, sedangkan \textit{recursive} adalah 0.8333. Hasil ini menunjukkan bahwa pada skenario \textit{text-audio RAG}, konfigurasi \textit{fixed-size} lebih mampu menyediakan konteks yang presisi dan mencakup informasi penting dibandingkan konfigurasi \textit{recursive}.
+
+Gambar~\ref{fig:chunking-text-audio-latency} menunjukkan bahwa perbedaan \textit{latency} antara \textit{fixed-size} dan \textit{recursive} pada skenario audio tidak sebesar perbedaan kualitas jawaban. Pada FP32, \textit{recursive} memperoleh 58.8918 detik, sedikit lebih rendah dibandingkan \textit{fixed-size} sebesar 59.4643 detik. Namun, keduanya hanya valid pada 4 data. Pada FP16, \textit{fixed-size} memperoleh 19.7073 detik, sedangkan \textit{recursive} memperoleh 20.7800 detik. Pada 4-bit NF4, \textit{fixed-size} memperoleh 5.0453 detik, sedangkan \textit{recursive} memperoleh 6.2795 detik. Dengan demikian, pada skenario \textit{text-audio RAG}, konfigurasi \textit{fixed-size} lebih unggul dari sisi kualitas jawaban, kualitas \textit{retrieval}, dan \textit{latency} pada konfigurasi FP16 dan 4-bit NF4.
+
+\subsection{Ringkasan Perbandingan Konfigurasi Chunking}
+\label{subsec:ringkasan-perbandingan-konfigurasi-chunking}
+
+\begin{table}[H]
+    \centering
+    \caption{Ringkasan perbandingan konfigurasi chunking pada seluruh skenario RAG}
+    \label{tab:ringkasan-perbandingan-chunking-bab4}
+    \scriptsize
+    \setlength{\tabcolsep}{2.5pt}
+    \renewcommand{\arraystretch}{1.12}
+    \begin{tabular}{p{2.4cm} p{1.5cm} p{1.5cm} c c c c c}
+        \hline
+        \textbf{Skenario} & \textbf{\textit{Chunking}} & \textbf{Konfigurasi} & \textbf{BLEU-1} & \textbf{ROUGE-L F1} & \textbf{CP} & \textbf{CR} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        \textit{Text-only RAG} & Fixed-size & FP32 & 0.7823 & 0.8510 & 0.9560 & 0.8974 & 0.6202 \\
+        \textit{Text-only RAG} & Fixed-size & FP16 & 0.7823 & 0.8510 & 0.9593 & 0.8974 & 1.0874 \\
+        \textit{Text-only RAG} & Fixed-size & 4-bit NF4 & 0.6249 & 0.7042 & 0.9454 & 0.8974 & 2.9835 \\
+        \textit{Text-only RAG} & Recursive & FP32 & 0.6697 & 0.7244 & 0.8822 & 0.9000 & 0.5469 \\
+        \textit{Text-only RAG} & Recursive & FP16 & 0.6697 & 0.7244 & 0.8739 & 0.9000 & 1.0826 \\
+        \textit{Text-only RAG} & Recursive & 4-bit NF4 & 0.6287 & 0.6679 & 0.8739 & 0.9000 & 3.1577 \\
+        \hline
+        \textit{Text-image RAG} & Fixed-size & FP32 & 0.4951 & 0.5198 & 0.5172 & 0.5000 & 1.5115 \\
+        \textit{Text-image RAG} & Fixed-size & FP16 & 0.7126 & 0.7594 & 0.4526 & 0.7000 & 2.4276 \\
+        \textit{Text-image RAG} & Fixed-size & 4-bit NF4 & 0.5024 & 0.5833 & 0.4526 & 0.7000 & 3.6631 \\
+        \textit{Text-image RAG} & Recursive & FP32 & 0.5897 & 0.5638 & 0.3922 & 0.4833 & 1.2388 \\
+        \textit{Text-image RAG} & Recursive & FP16 & 0.4594 & 0.5160 & 0.3767 & 0.6000 & 1.7028 \\
+        \textit{Text-image RAG} & Recursive & 4-bit NF4 & 0.3280 & 0.4490 & 0.3767 & 0.6000 & 3.0000 \\
+        \hline
+        \textit{Text-audio RAG} & Fixed-size & FP32 & 0.4306 & 0.4246 & 0.7667 & 1.0000 & 59.4643 \\
+        \textit{Text-audio RAG} & Fixed-size & FP16 & 0.3811 & 0.4170 & 0.8017 & 0.9400 & 19.7073 \\
+        \textit{Text-audio RAG} & Fixed-size & 4-bit NF4 & 0.4782 & 0.5182 & 0.7867 & 0.8000 & 5.0453 \\
+        \textit{Text-audio RAG} & Recursive & FP32 & 0.2863 & 0.3109 & 0.7917 & 1.0000 & 58.8918 \\
+        \textit{Text-audio RAG} & Recursive & FP16 & 0.3322 & 0.3722 & 0.7250 & 0.7000 & 20.7800 \\
+        \textit{Text-audio RAG} & Recursive & 4-bit NF4 & 0.3395 & 0.3732 & 0.6283 & 0.8000 & 6.2795 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/chunking_summary_quality.png}{\textwidth}{Ringkasan perbandingan kualitas dan \textit{retrieval} antara konfigurasi \textit{fixed-size} dan \textit{recursive}.}{fig:chunking-summary-quality}
+
+\babempatgambar{gambar/bab4new/chunking_summary_latency.png}{\textwidth}{Ringkasan perbandingan \textit{latency} antara konfigurasi \textit{fixed-size} dan \textit{recursive}.}{fig:chunking-summary-latency}
+
+Gambar~\ref{fig:chunking-summary-quality} menunjukkan ringkasan perbandingan kualitas jawaban dan kualitas \textit{retrieval} antara konfigurasi \textit{fixed-size} dan \textit{recursive}. Secara umum, konfigurasi \textit{fixed-size} lebih unggul pada sebagian besar metrik kualitas. Pada skenario \textit{text-only RAG}, \textit{fixed-size} menghasilkan BLEU-1, ROUGE-L F1, dan \textit{context precision} yang lebih tinggi, sedangkan \textit{recursive} hanya sedikit lebih tinggi pada \textit{context recall}. Pada skenario \textit{text-image RAG}, \textit{fixed-size} menghasilkan rata-rata BLEU-1, ROUGE-L F1, \textit{context precision}, dan \textit{context recall} yang lebih tinggi dibandingkan \textit{recursive}. Pada skenario \textit{text-audio RAG}, \textit{fixed-size} juga lebih unggul pada rata-rata kualitas jawaban dan kualitas \textit{retrieval}.
+
+Gambar~\ref{fig:chunking-summary-latency} menunjukkan ringkasan perbandingan \textit{latency}. Pada skenario \textit{text-only RAG}, rata-rata \textit{latency} \textit{fixed-size} adalah 1.5637 detik, sedangkan \textit{recursive} adalah 1.5957 detik. Perbedaannya relatif kecil, tetapi \textit{fixed-size} tetap sedikit lebih rendah secara rata-rata. Pada skenario \textit{text-image RAG}, \textit{recursive} memiliki rata-rata \textit{latency} lebih rendah, yaitu 1.9805 detik, dibandingkan \textit{fixed-size} sebesar 2.5341 detik. Namun, keuntungan waktu ini disertai penurunan kualitas jawaban dan kualitas \textit{retrieval}. Pada skenario \textit{text-audio RAG}, \textit{fixed-size} memiliki rata-rata \textit{latency} 28.0723 detik, sedikit lebih rendah dibandingkan \textit{recursive} sebesar 28.6504 detik.
+
+Berdasarkan keseluruhan hasil, konfigurasi \textit{recursive} tidak memberikan keuntungan yang konsisten pada seluruh skenario. Pada \textit{text-only RAG}, \textit{recursive} hanya sedikit lebih baik pada \textit{context recall} dan \textit{latency} FP32, tetapi kualitas jawaban dan \textit{context precision} lebih rendah dibandingkan \textit{fixed-size}. Pada \textit{text-image RAG}, \textit{recursive} memberikan keuntungan dari sisi \textit{latency}, tetapi kualitas jawaban dan kualitas \textit{retrieval} secara umum lebih rendah. Pada \textit{text-audio RAG}, \textit{fixed-size} lebih unggul baik dari sisi kualitas jawaban, kualitas \textit{retrieval}, maupun \textit{latency} pada konfigurasi FP16 dan 4-bit NF4.
+
+Dengan demikian, konfigurasi \textit{fixed-size} tetap layak dipertahankan sebagai konfigurasi utama sistem. Keputusan ini didasarkan pada performa yang lebih stabil pada skenario RAG, terutama dari sisi kualitas jawaban dan kualitas konteks hasil \textit{retrieval}. Konfigurasi \textit{recursive} tetap berguna sebagai pembanding karena menunjukkan bahwa potongan konteks yang lebih granular tidak selalu menghasilkan peningkatan kualitas jawaban. Dalam konteks penelitian ini, konfigurasi \textit{fixed-size} memberikan keseimbangan yang lebih baik antara kualitas jawaban, kualitas \textit{retrieval}, dan \textit{latency}.
+
+% =========================================================
+\section{Hasil Profiling Kebutuhan Memori GPU}
+\label{sec:hasil-profiling-memori-gpu}
+
+Bagian ini membahas hasil profiling kebutuhan memori GPU pada lima skenario representatif berbasis konfigurasi utama \textit{fixed-size}. Lima skenario tersebut meliputi \textit{text-only RAG fixed-size}, \textit{image-only}, \textit{audio-only}, \textit{text-image RAG fixed-size}, dan \textit{text-audio RAG fixed-size}. Profiling dilakukan untuk membedakan efisiensi memori dari \textit{latency}, sehingga konfigurasi FP32, FP16, dan 4-bit NF4 tidak hanya dibandingkan berdasarkan waktu respons, tetapi juga berdasarkan jejak penggunaan memori GPU.
+
+Nilai \textit{latency profiling} pada bagian ini tidak digunakan untuk menggantikan nilai \textit{latency} evaluasi kualitas pada bagian sebelumnya. \textit{Latency profiling} dihitung dalam alur pengukuran memori GPU, sedangkan \textit{latency} pada pengujian kualitas dihitung pada alur evaluasi masing-masing skenario. Oleh karena itu, perbedaan nilai antara kedua bagian dibaca sebagai konsekuensi perbedaan tujuan pengukuran, bukan sebagai pertentangan hasil.
+
+Metrik profiling yang digunakan meliputi \textit{peak allocated memory}, \textit{peak reserved memory}, puncak penggunaan memori GPU, dan \textit{latency profiling}. \textit{Peak allocated memory} menunjukkan puncak memori yang dialokasikan oleh PyTorch selama proses inferensi, sedangkan \textit{peak reserved memory} menunjukkan puncak memori yang dicadangkan oleh PyTorch. Puncak penggunaan memori GPU menunjukkan penggunaan memori GPU maksimum yang terpantau selama proses profiling. Sementara itu, \textit{latency profiling} dihitung berdasarkan waktu eksekusi profiling pada setiap data uji. Perhitungan rata-rata pada bagian ini hanya menggunakan data yang berhasil diproses. Pada skenario \textit{audio-only} dan \textit{text-audio RAG fixed-size}, konfigurasi FP32 hanya berhasil pada 4 dari 10 data karena sebagian data mengalami \textit{OutOfMemoryError}.
+
+\subsection{Profiling Text-Only RAG Fixed-Size}
+\label{subsec:profiling-text-only-fixed}
+
+Profiling pada skenario \textit{text-only RAG fixed-size} dilakukan untuk melihat kebutuhan memori GPU pada proses question answering berbasis teks dan dokumen hasil \textit{retrieval}. Skenario ini menjadi skenario RAG paling ringan karena tidak melibatkan pemrosesan citra atau audio.
+
+\babempatgambar{gambar/bab4new/gpu_text_only_memory.png}{0.90\textwidth}{Profiling kebutuhan memori GPU pada skenario \textit{text-only RAG fixed-size}.}{fig:gpu-text-only-memory}
+
+Gambar~\ref{fig:gpu-text-only-memory} menunjukkan bahwa kebutuhan memori GPU pada skenario \textit{text-only RAG fixed-size} menurun seiring penurunan presisi representasi numerik model. FP32 memiliki rata-rata \textit{GPU peak used} sebesar 6771.0 MB, FP16 sebesar 3557.0 MB, dan 4-bit NF4 sebesar 1725.8 MB. Pola yang sama juga terlihat pada \textit{peak allocated memory} dan \textit{peak reserved memory}. Hal ini menunjukkan bahwa pada skenario teks, 4-bit NF4 memberikan penghematan memori GPU yang paling besar.
+
+\babempatgambar{gambar/bab4new/gpu_text_only_latency.png}{0.82\textwidth}{Perbandingan \textit{latency} profiling pada skenario \textit{text-only RAG fixed-size}.}{fig:gpu-text-only-latency}
+
+Gambar~\ref{fig:gpu-text-only-latency} menunjukkan bahwa \textit{latency profiling} terendah pada skenario ini diperoleh oleh FP16, yaitu 0.3973 detik. FP32 memperoleh 0.5143 detik, sedangkan 4-bit NF4 memperoleh 0.9475 detik. Hasil ini menunjukkan bahwa meskipun 4-bit NF4 paling hemat memori, konfigurasi tersebut tidak menghasilkan \textit{latency} paling rendah pada skenario teks. Dengan demikian, penghematan memori tidak selalu berbanding lurus dengan percepatan waktu respons.
+
+\subsection{Profiling Image-Only}
+\label{subsec:profiling-image-only}
+
+Profiling pada skenario \textit{image-only} dilakukan untuk melihat kebutuhan memori GPU pada pemrosesan citra tanpa proses \textit{retrieval} dokumen. Skenario ini digunakan untuk mengamati jejak memori model visual ketika menghasilkan keluaran berdasarkan masukan citra.
+
+\babempatgambar{gambar/bab4new/gpu_image_only_memory.png}{0.90\textwidth}{Profiling kebutuhan memori GPU pada skenario \textit{image-only}.}{fig:gpu-image-only-memory}
+
+Gambar~\ref{fig:gpu-image-only-memory} menunjukkan bahwa FP32 memiliki kebutuhan memori GPU paling tinggi pada skenario \textit{image-only}. Rata-rata \textit{GPU peak used} pada FP32 adalah 9218.0 MB, sedangkan FP16 sebesar 4845.8 MB dan 4-bit NF4 sebesar 2138.0 MB. Hasil ini menunjukkan bahwa 4-bit NF4 memberikan pengurangan jejak memori GPU yang signifikan dibandingkan FP32 dan FP16.
+
+\babempatgambar{gambar/bab4new/gpu_image_only_latency.png}{0.82\textwidth}{Perbandingan \textit{latency} profiling pada skenario \textit{image-only}.}{fig:gpu-image-only-latency}
+
+Gambar~\ref{fig:gpu-image-only-latency} menunjukkan bahwa FP16 memperoleh \textit{latency profiling} terendah pada skenario \textit{image-only}, yaitu 2.1569 detik. FP32 memperoleh 2.5962 detik, sedangkan 4-bit NF4 memperoleh 3.2506 detik. Hasil ini menunjukkan bahwa pada pemrosesan citra, 4-bit NF4 memang paling hemat memori, tetapi tidak menjadi konfigurasi tercepat. Hal ini menguatkan bahwa konfigurasi representasi numerik dengan jumlah bit lebih rendah dapat menurunkan kebutuhan memori, tetapi tetap memiliki overhead komputasi yang dapat meningkatkan \textit{latency}.
+
+\subsection{Profiling Audio-Only}
+\label{subsec:profiling-audio-only}
+
+Profiling pada skenario \textit{audio-only} dilakukan untuk melihat kebutuhan memori GPU pada pemrosesan audio tanpa proses \textit{retrieval} dokumen. Skenario ini memiliki kebutuhan komputasi lebih besar dibandingkan \textit{text-only} dan \textit{image-only} karena model audio yang digunakan memiliki ukuran lebih besar dan memerlukan proses pemahaman sinyal audio.
+
+\babempatgambar{gambar/bab4new/gpu_audio_only_memory.png}{0.90\textwidth}{Profiling kebutuhan memori GPU pada skenario \textit{audio-only}.}{fig:gpu-audio-only-memory}
+
+Gambar~\ref{fig:gpu-audio-only-memory} menunjukkan bahwa skenario \textit{audio-only} memiliki kebutuhan memori GPU yang tinggi. FP32 hanya berhasil memproses 4 dari 10 data karena sebagian data mengalami \textit{OutOfMemoryError}. Pada data yang berhasil, FP32 memiliki rata-rata \textit{GPU peak used} sebesar 14392.5 MB. FP16 berhasil memproses seluruh data dengan rata-rata \textit{GPU peak used} sebesar 15175.4 MB, sedangkan 4-bit NF4 berhasil memproses seluruh data dengan rata-rata \textit{GPU peak used} sebesar 6993.6 MB.
+
+Nilai FP32 pada skenario ini perlu dibaca secara hati-hati karena hanya dihitung dari data yang berhasil. Kegagalan pada 6 data menunjukkan bahwa FP32 tidak stabil untuk skenario audio pada perangkat pengujian. Sebaliknya, 4-bit NF4 mampu menurunkan kebutuhan memori GPU secara signifikan dan tetap berhasil memproses seluruh data uji.
+
+\babempatgambar{gambar/bab4new/gpu_audio_only_latency.png}{0.82\textwidth}{Perbandingan \textit{latency} profiling pada skenario \textit{audio-only}.}{fig:gpu-audio-only-latency}
+
+Gambar~\ref{fig:gpu-audio-only-latency} menunjukkan bahwa 4-bit NF4 memperoleh \textit{latency profiling} paling rendah pada skenario \textit{audio-only}, yaitu 1.1678 detik. FP16 memperoleh 11.6730 detik, sedangkan FP32 memperoleh 59.0846 detik pada data yang berhasil. Hasil ini menunjukkan bahwa pada skenario audio, 4-bit NF4 memberikan keuntungan ganda, yaitu pengurangan kebutuhan memori GPU dan penurunan \textit{latency}. Berbeda dari skenario teks dan citra, keuntungan 4-bit NF4 pada audio terlihat lebih jelas karena ukuran dan kebutuhan komputasi model audio lebih besar.
+
+\subsection{Profiling Text-Image RAG Fixed-Size}
+\label{subsec:profiling-text-image-fixed}
+
+Profiling pada skenario \textit{text-image RAG fixed-size} dilakukan untuk melihat kebutuhan memori GPU ketika sistem menggabungkan pemrosesan citra, pertanyaan teks, dan konteks dokumen hasil \textit{retrieval}. Skenario ini lebih kompleks dibandingkan \textit{image-only} karena jawaban akhir dibentuk melalui integrasi konteks visual dan konteks tekstual.
+
+\babempatgambar{gambar/bab4new/gpu_text_image_memory.png}{0.90\textwidth}{Profiling kebutuhan memori GPU pada skenario \textit{text-image RAG fixed-size}.}{fig:gpu-text-image-memory}
+
+Gambar~\ref{fig:gpu-text-image-memory} menunjukkan bahwa FP32 memiliki kebutuhan memori GPU paling tinggi pada skenario \textit{text-image RAG fixed-size}. Rata-rata \textit{GPU peak used} pada FP32 adalah 11445.6 MB, sedangkan FP16 sebesar 5090.0 MB dan 4-bit NF4 sebesar 2288.0 MB. Penurunan memori dari FP32 ke FP16 dan 4-bit NF4 menunjukkan bahwa konfigurasi representasi numerik yang lebih rendah efektif mengurangi jejak memori pada skenario multimodal berbasis citra.
+
+\babempatgambar{gambar/bab4new/gpu_text_image_latency.png}{0.82\textwidth}{Perbandingan \textit{latency} profiling pada skenario \textit{text-image RAG fixed-size}.}{fig:gpu-text-image-latency}
+
+Gambar~\ref{fig:gpu-text-image-latency} menunjukkan bahwa FP16 memperoleh \textit{latency profiling} terendah, yaitu 0.9293 detik. FP32 memperoleh 1.5616 detik, sedangkan 4-bit NF4 memperoleh 1.4433 detik. Hasil ini menunjukkan bahwa pada skenario \textit{text-image RAG fixed-size}, 4-bit NF4 lebih hemat memori dibandingkan FP16, tetapi FP16 tetap lebih cepat dari sisi \textit{latency}. Dengan demikian, konfigurasi 4-bit NF4 lebih unggul dari sisi memori, sedangkan FP16 lebih unggul dari sisi waktu respons.
+
+\subsection{Profiling Text-Audio RAG Fixed-Size}
+\label{subsec:profiling-text-audio-fixed}
+
+Profiling pada skenario \textit{text-audio RAG fixed-size} dilakukan untuk melihat kebutuhan memori GPU ketika sistem memproses audio, pertanyaan teks, dan konteks dokumen hasil \textit{retrieval}. Skenario ini merupakan salah satu skenario paling berat karena melibatkan model audio dan model teks dalam satu alur pemrosesan.
+
+\babempatgambar{gambar/bab4new/gpu_text_audio_memory.png}{0.90\textwidth}{Profiling kebutuhan memori GPU pada skenario \textit{text-audio RAG fixed-size}.}{fig:gpu-text-audio-memory}
+
+Gambar~\ref{fig:gpu-text-audio-memory} menunjukkan bahwa skenario \textit{text-audio RAG fixed-size} membutuhkan memori GPU yang tinggi pada FP32 dan FP16. FP32 hanya berhasil memproses 4 dari 10 data karena sebagian data mengalami \textit{OutOfMemoryError}. Pada data yang berhasil, FP32 memiliki rata-rata \textit{GPU peak used} sebesar 14424.5 MB. FP16 berhasil memproses seluruh data dengan rata-rata \textit{GPU peak used} sebesar 15175.4 MB, sedangkan 4-bit NF4 berhasil memproses seluruh data dengan rata-rata \textit{GPU peak used} sebesar 6993.6 MB.
+
+Seperti pada skenario \textit{audio-only}, nilai FP32 pada skenario ini tidak dapat dibandingkan secara penuh dengan FP16 dan 4-bit NF4 karena hanya dihitung dari data yang berhasil. Namun, kegagalan FP32 pada sebagian data menunjukkan bahwa konfigurasi tersebut kurang stabil untuk skenario berbasis audio pada perangkat pengujian. Sebaliknya, 4-bit NF4 mampu menurunkan kebutuhan memori GPU dan tetap berhasil memproses seluruh data uji.
+
+\babempatgambar{gambar/bab4new/gpu_text_audio_latency.png}{0.82\textwidth}{Perbandingan \textit{latency} profiling pada skenario \textit{text-audio RAG fixed-size}.}{fig:gpu-text-audio-latency}
+
+Gambar~\ref{fig:gpu-text-audio-latency} menunjukkan bahwa 4-bit NF4 memperoleh \textit{latency profiling} paling rendah pada skenario \textit{text-audio RAG fixed-size}, yaitu 2.0724 detik. FP16 memperoleh 12.0362 detik, sedangkan FP32 memperoleh 59.4587 detik pada data yang berhasil. Hasil ini menunjukkan bahwa pada skenario \textit{text-audio RAG fixed-size}, 4-bit NF4 memberikan keuntungan paling jelas karena mampu menurunkan kebutuhan memori GPU sekaligus menurunkan waktu respons.
+
+\subsection{Ringkasan Profiling Memori GPU}
+\label{subsec:ringkasan-profiling-memori-gpu}
+
+\begin{table}[H]
+    \centering
+    \caption{Ringkasan hasil profiling kebutuhan memori GPU}
+    \label{tab:ringkasan-profiling-memori-gpu}
+    \scriptsize
+    \setlength{\tabcolsep}{2.3pt}
+    \begin{tabular}{p{2.7cm} p{1.3cm} c c c c c}
+        \hline
+        \textbf{Skenario} & \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{\textit{Peak Allocated} (MB)} & \textbf{\textit{Peak Reserved} (MB)} & \textbf{\textit{GPU Peak Used} (MB)} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        \textit{Text-only RAG fixed-size} & FP32 & 10/10 & 6181.3364 & 6401.0000 & 6771.0000 & 0.5143 \\
+        \textit{Text-only RAG fixed-size} & FP16 & 10/10 & 3144.3098 & 3187.0000 & 3557.0000 & 0.3973 \\
+        \textit{Text-only RAG fixed-size} & 4-bit NF4 & 10/10 & 1312.8386 & 1355.8000 & 1725.8000 & 0.9475 \\
+        \hline
+        \textit{Image-only} & FP32 & 10/10 & 8652.4743 & 8840.0000 & 9218.0000 & 2.5962 \\
+        \textit{Image-only} & FP16 & 10/10 & 4367.1564 & 4467.8000 & 4845.8000 & 2.1569 \\
+        \textit{Image-only} & 4-bit NF4 & 10/10 & 1609.1466 & 1760.0000 & 2138.0000 & 3.2506 \\
+        \hline
+        \textit{Audio-only} & FP32 & 4/10 & 14014.9812 & 14084.0000 & 14392.5000 & 59.0846 \\
+        \textit{Audio-only} & FP16 & 10/10 & 13985.3247 & 14806.8000 & 15175.4000 & 11.6730 \\
+        \textit{Audio-only} & 4-bit NF4 & 10/10 & 6272.7798 & 6615.6000 & 6993.6000 & 1.1678 \\
+        \hline
+        \textit{Text-image RAG fixed-size} & FP32 & 10/10 & 9554.9619 & 11067.6000 & 11445.6000 & 1.5616 \\
+        \textit{Text-image RAG fixed-size} & FP16 & 10/10 & 4589.7122 & 4712.0000 & 5090.0000 & 0.9293 \\
+        \textit{Text-image RAG fixed-size} & 4-bit NF4 & 10/10 & 1832.2750 & 1910.0000 & 2288.0000 & 1.4433 \\
+        \hline
+        \textit{Text-audio RAG fixed-size} & FP32 & 4/10 & 14014.9812 & 14084.0000 & 14424.5000 & 59.4587 \\
+        \textit{Text-audio RAG fixed-size} & FP16 & 10/10 & 13985.3247 & 14806.8000 & 15175.4000 & 12.0362 \\
+        \textit{Text-audio RAG fixed-size} & 4-bit NF4 & 10/10 & 6272.7798 & 6615.6000 & 6993.6000 & 2.0724 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+\babempatgambar{gambar/bab4new/gpu_summary_memory.png}{\textwidth}{Ringkasan kebutuhan memori GPU pada seluruh skenario profiling.}{fig:gpu-summary-memory}
+
+\babempatgambar{gambar/bab4new/gpu_summary_latency.png}{\textwidth}{Ringkasan \textit{latency} pada seluruh skenario profiling.}{fig:gpu-summary-latency}
+
+Gambar~\ref{fig:gpu-summary-memory} menunjukkan ringkasan kebutuhan memori GPU pada seluruh skenario profiling. Secara umum, 4-bit NF4 konsisten menghasilkan penggunaan memori GPU paling rendah pada seluruh skenario yang berhasil diproses. Pada skenario \textit{text-only RAG fixed-size}, 4-bit NF4 menurunkan \textit{GPU peak used} dari 6771.0 MB pada FP32 menjadi 1725.8 MB. Pada \textit{image-only}, 4-bit NF4 menurunkan penggunaan memori dari 9218.0 MB menjadi 2138.0 MB. Pada \textit{text-image RAG fixed-size}, 4-bit NF4 menurunkan penggunaan memori dari 11445.6 MB menjadi 2288.0 MB.
+
+Pada skenario berbasis audio, kebutuhan memori jauh lebih tinggi. FP32 tidak berhasil memproses seluruh data pada \textit{audio-only} dan \textit{text-audio RAG fixed-size}, sedangkan FP16 dan 4-bit NF4 berhasil memproses seluruh data. Pada \textit{audio-only}, 4-bit NF4 menggunakan rata-rata \textit{GPU peak used} sebesar 6993.6 MB, jauh lebih rendah dibandingkan FP16 sebesar 15175.4 MB. Pada \textit{text-audio RAG fixed-size}, 4-bit NF4 juga menggunakan 6993.6 MB, sedangkan FP16 menggunakan 15175.4 MB. Hasil ini menunjukkan bahwa 4-bit NF4 memberikan penghematan memori paling jelas pada skenario yang melibatkan model audio.
+
+Gambar~\ref{fig:gpu-summary-latency} menunjukkan bahwa penghematan memori tidak selalu diikuti oleh penurunan \textit{latency}. Pada skenario \textit{text-only RAG fixed-size}, 4-bit NF4 memiliki memori paling rendah, tetapi \textit{latency}-nya lebih tinggi dibandingkan FP32 dan FP16. Pada skenario \textit{image-only}, 4-bit NF4 juga paling hemat memori, tetapi \textit{latency}-nya lebih tinggi dibandingkan FP32 dan FP16. Pada skenario \textit{text-image RAG fixed-size}, 4-bit NF4 lebih hemat memori dibandingkan FP16, tetapi FP16 memiliki \textit{latency} lebih rendah.
+
+Sebaliknya, pada skenario berbasis audio, 4-bit NF4 memberikan keuntungan yang lebih kuat. Pada \textit{audio-only}, 4-bit NF4 memperoleh \textit{latency} 1.1678 detik, lebih rendah dibandingkan FP16 sebesar 11.6730 detik dan FP32 sebesar 59.0846 detik pada data yang berhasil. Pada \textit{text-audio RAG fixed-size}, 4-bit NF4 memperoleh \textit{latency} 2.0724 detik, lebih rendah dibandingkan FP16 sebesar 12.0362 detik dan FP32 sebesar 59.4587 detik pada data yang berhasil. Dengan demikian, 4-bit NF4 paling efektif pada skenario audio karena mampu mengurangi kebutuhan memori GPU sekaligus menurunkan waktu respons.
+
+Berdasarkan hasil profiling, konfigurasi 4-bit NF4 terbukti memberikan penghematan memori GPU yang konsisten pada seluruh skenario. Namun, penghematan tersebut tidak selalu menghasilkan \textit{latency} yang lebih rendah. Pada skenario teks dan citra, FP16 sering menjadi konfigurasi dengan \textit{latency} lebih rendah meskipun penggunaan memorinya lebih besar dibandingkan 4-bit NF4. Pada skenario audio, 4-bit NF4 menjadi konfigurasi paling layak karena mampu mengatasi keterbatasan memori, berhasil memproses seluruh data, dan menghasilkan \textit{latency} paling rendah. Oleh karena itu, hasil profiling ini memperkuat bahwa efisiensi memori dan kecepatan respons perlu dianalisis sebagai dua aspek yang berbeda dalam pemilihan konfigurasi representasi numerik model.
+
+% =========================================================
+\section{Perbandingan Keseluruhan Konfigurasi Representasi Numerik Model}
+\label{sec:perbandingan-keseluruhan-representasi-numerik}
+
+Bagian ini membandingkan konfigurasi FP32, FP16, dan 4-bit NF4 pada pengujian utama. Perbandingan dilakukan untuk melihat pengaruh konfigurasi representasi numerik model terhadap kualitas keluaran, kualitas \textit{retrieval}, \textit{latency}, dan kebutuhan memori GPU. Perbandingan ini mencakup pengujian non-RAG multimodal, pengujian RAG dengan konfigurasi \textit{fixed-size}, pengujian RAG dengan konfigurasi \textit{recursive}, serta hasil profiling kebutuhan memori GPU. Hasil INT8 dibahas secara terpisah pada bagian pengujian tambahan karena ruang lingkupnya difokuskan pada \textit{latency} konfigurasi \textit{fixed-size} dan tidak menghitung ulang CP maupun CR.
+
+Analisis pada bagian ini tidak diarahkan untuk memilih satu konfigurasi terbaik secara mutlak. Setiap konfigurasi dibaca berdasarkan perannya. FP32 digunakan sebagai konfigurasi representasi numerik penuh, FP16 digunakan sebagai konfigurasi presisi menengah yang umum digunakan untuk inferensi GPU, sedangkan 4-bit NF4 digunakan untuk menurunkan kebutuhan memori model. Oleh karena itu, hasil akhir dianalisis berdasarkan kesesuaian konfigurasi terhadap karakteristik skenario.
+
+\begin{table}[H]
+    \centering
+    \caption{Ringkasan hasil pengujian non-RAG multimodal berdasarkan konfigurasi representasi numerik model}
+    \label{tab:ringkasan-non-rag-representasi-numerik}
+    \small
+    \begin{tabular}{l l c c c}
+        \hline
+        \textbf{Skenario} & \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{\textit{Cosine Similarity}} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        \textit{Image-only} & FP32 & 10/10 & 0.7175 & 2.4671 \\
+        \textit{Image-only} & FP16 & 10/10 & 0.7139 & 5.8399 \\
+        \textit{Image-only} & 4-bit NF4 & 10/10 & 0.6782 & 10.3884 \\
+        \hline
+        \textit{Audio-only} & FP32 & 4/10 & 0.5989 & 58.1765 \\
+        \textit{Audio-only} & FP16 & 10/10 & 0.6422 & 17.2661 \\
+        \textit{Audio-only} & 4-bit NF4 & 10/10 & 0.6441 & 2.5003 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+Tabel~\ref{tab:ringkasan-non-rag-representasi-numerik} menunjukkan bahwa pengaruh konfigurasi representasi numerik berbeda pada setiap modalitas. Pada skenario \textit{image-only}, FP32 memperoleh \textit{cosine similarity} tertinggi sebesar 0.7175 dan \textit{latency} terendah sebesar 2.4671 detik. FP16 memperoleh kualitas yang sangat dekat, yaitu 0.7139, tetapi \textit{latency}-nya lebih tinggi sebesar 5.8399 detik. Sementara itu, 4-bit NF4 memperoleh \textit{cosine similarity} sebesar 0.6782 dan \textit{latency} sebesar 10.3884 detik. Hasil ini menunjukkan bahwa pada pemahaman citra secara mandiri, konfigurasi dengan presisi lebih rendah tidak selalu memberikan keuntungan waktu respons.
+
+Pada skenario \textit{audio-only}, pola yang muncul berbeda. FP32 hanya berhasil memproses 4 dari 10 data karena sebagian data mengalami \textit{OutOfMemoryError}. FP16 dan 4-bit NF4 berhasil memproses seluruh data. Dari sisi kualitas, 4-bit NF4 memperoleh \textit{cosine similarity} tertinggi sebesar 0.6441, sedikit lebih tinggi dibandingkan FP16 sebesar 0.6422. Dari sisi \textit{latency}, 4-bit NF4 memperoleh waktu paling rendah sebesar 2.5003 detik, sedangkan FP16 membutuhkan 17.2661 detik. Dengan demikian, pada skenario audio, 4-bit NF4 memberikan keuntungan yang lebih jelas dibandingkan pada skenario citra.
+
+\begin{table}[H]
+    \centering
+    \caption{Ringkasan hasil pengujian RAG \textit{fixed-size} berdasarkan konfigurasi representasi numerik model}
+    \label{tab:ringkasan-rag-fixed-representasi-numerik}
+    \scriptsize
+    \setlength{\tabcolsep}{2.6pt}
+    \begin{tabular}{p{2.7cm} l c c c c c c}
+        \hline
+        \textbf{Skenario} & \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{BLEU-1} & \textbf{ROUGE-L F1} & \textbf{CP} & \textbf{CR} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        \textit{Text-only RAG fixed-size} & FP32 & 10/10 & 0.7823 & 0.8510 & 0.9560 & 0.8974 & 0.6202 \\
+        \textit{Text-only RAG fixed-size} & FP16 & 10/10 & 0.7823 & 0.8510 & 0.9593 & 0.8974 & 1.0874 \\
+        \textit{Text-only RAG fixed-size} & 4-bit NF4 & 10/10 & 0.6249 & 0.7042 & 0.9454 & 0.8974 & 2.9835 \\
+        \hline
+        \textit{Text-image RAG fixed-size} & FP32 & 10/10 & 0.4951 & 0.5198 & 0.5172 & 0.5000 & 1.5115 \\
+        \textit{Text-image RAG fixed-size} & FP16 & 10/10 & 0.7126 & 0.7594 & 0.4526 & 0.7000 & 2.4276 \\
+        \textit{Text-image RAG fixed-size} & 4-bit NF4 & 10/10 & 0.5024 & 0.5833 & 0.4526 & 0.7000 & 3.6631 \\
+        \hline
+        \textit{Text-audio RAG fixed-size} & FP32 & 4/10 & 0.4306 & 0.4246 & 0.7667 & 1.0000 & 59.4642 \\
+        \textit{Text-audio RAG fixed-size} & FP16 & 10/10 & 0.3811 & 0.4170 & 0.8017 & 0.9400 & 19.7073 \\
+        \textit{Text-audio RAG fixed-size} & 4-bit NF4 & 10/10 & 0.4782 & 0.5182 & 0.7867 & 0.8000 & 5.0453 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+Tabel~\ref{tab:ringkasan-rag-fixed-representasi-numerik} menunjukkan bahwa pada konfigurasi \textit{fixed-size}, performa terbaik tidak selalu berasal dari konfigurasi yang sama. Pada skenario \textit{text-only RAG fixed-size}, FP32 dan FP16 menghasilkan kualitas jawaban yang sama, yaitu BLEU-1 sebesar 0.7823 dan ROUGE-L F1 sebesar 0.8510. FP16 memiliki \textit{context precision} sedikit lebih tinggi sebesar 0.9593, sedangkan FP32 memiliki \textit{latency} lebih rendah sebesar 0.6202 detik. Pada skenario ini, 4-bit NF4 tetap memiliki kualitas \textit{retrieval} tinggi, tetapi kualitas jawaban dan \textit{latency}-nya lebih rendah dibandingkan FP32 dan FP16.
+
+Pada skenario \textit{text-image RAG fixed-size}, FP16 menghasilkan kualitas jawaban tertinggi dengan BLEU-1 sebesar 0.7126 dan ROUGE-L F1 sebesar 0.7594. FP32 memiliki \textit{latency} paling rendah sebesar 1.5115 detik, tetapi kualitas jawabannya lebih rendah dibandingkan FP16. Hasil ini menunjukkan adanya perbedaan antara konfigurasi yang paling baik dari sisi kualitas jawaban dan konfigurasi yang paling cepat dari sisi waktu respons. Pada skenario \textit{text-audio RAG fixed-size}, 4-bit NF4 menjadi konfigurasi paling kuat karena berhasil memproses seluruh data, memperoleh BLEU-1 dan ROUGE-L F1 tertinggi, serta memiliki \textit{latency} paling rendah. FP32 hanya valid pada 4 dari 10 data, sehingga interpretasinya perlu dilakukan secara terbatas.
+
+\begin{table}[H]
+    \centering
+    \caption{Ringkasan hasil pengujian RAG \textit{recursive} berdasarkan konfigurasi representasi numerik model}
+    \label{tab:ringkasan-rag-recursive-representasi-numerik}
+    \scriptsize
+    \setlength{\tabcolsep}{2.6pt}
+    \begin{tabular}{p{2.7cm} l c c c c c c}
+        \hline
+        \textbf{Skenario} & \textbf{Konfigurasi} & \textbf{Data Valid} & \textbf{BLEU-1} & \textbf{ROUGE-L F1} & \textbf{CP} & \textbf{CR} & \textbf{\textit{Latency} (s)} \\
+        \hline
+        \textit{Text-only RAG recursive} & FP32 & 10/10 & 0.6697 & 0.7244 & 0.8822 & 0.9000 & 0.5469 \\
+        \textit{Text-only RAG recursive} & FP16 & 10/10 & 0.6697 & 0.7244 & 0.8739 & 0.9000 & 1.0826 \\
+        \textit{Text-only RAG recursive} & 4-bit NF4 & 10/10 & 0.6287 & 0.6679 & 0.8739 & 0.9000 & 3.1577 \\
+        \hline
+        \textit{Text-image RAG recursive} & FP32 & 10/10 & 0.5897 & 0.5638 & 0.3922 & 0.4833 & 1.2388 \\
+        \textit{Text-image RAG recursive} & FP16 & 10/10 & 0.4594 & 0.5160 & 0.3767 & 0.6000 & 1.7028 \\
+        \textit{Text-image RAG recursive} & 4-bit NF4 & 10/10 & 0.3280 & 0.4490 & 0.3767 & 0.6000 & 3.0000 \\
+        \hline
+        \textit{Text-audio RAG recursive} & FP32 & 4/10 & 0.2863 & 0.3109 & 0.7917 & 1.0000 & 58.8918 \\
+        \textit{Text-audio RAG recursive} & FP16 & 10/10 & 0.3322 & 0.3722 & 0.7250 & 0.7000 & 20.7800 \\
+        \textit{Text-audio RAG recursive} & 4-bit NF4 & 10/10 & 0.3395 & 0.3732 & 0.6283 & 0.8000 & 6.2795 \\
+        \hline
+    \end{tabular}
+\end{table}
+\normalsize
+
+Tabel~\ref{tab:ringkasan-rag-recursive-representasi-numerik} menunjukkan bahwa pada konfigurasi \textit{recursive}, FP32 cenderung lebih unggul pada skenario teks dan citra, sedangkan 4-bit NF4 lebih layak pada skenario audio. Pada \textit{text-only RAG recursive}, FP32 dan FP16 memiliki kualitas jawaban yang sama, tetapi FP32 memiliki \textit{context precision} dan \textit{latency} yang lebih baik. Pada \textit{text-image RAG recursive}, FP32 menghasilkan BLEU-1 dan ROUGE-L F1 tertinggi, serta \textit{latency} paling rendah. Pada \textit{text-audio RAG recursive}, 4-bit NF4 memiliki BLEU-1 dan ROUGE-L F1 sedikit lebih tinggi dibandingkan FP16, serta \textit{latency} jauh lebih rendah. FP32 kembali hanya valid pada 4 dari 10 data.
+
+Skor agregat pada Gambar~\ref{fig:overall-quality-by-precision} digunakan sebagai ringkasan deskriptif untuk memudahkan pembacaan kecenderungan umum. Skor ini tidak diperlakukan sebagai metrik evaluasi tunggal karena kelompok non-RAG menggunakan \textit{cosine similarity}, sedangkan kelompok RAG menggunakan gabungan BLEU-1, ROUGE-L F1, \textit{context precision}, dan \textit{context recall}. Oleh karena itu, interpretasi utama tetap dilakukan berdasarkan hasil per skenario.
+
+\babempatgambar{gambar/bab4new/overall_quality_by_precision.png}{\textwidth}{Perbandingan kualitas keluaran dan kualitas \textit{retrieval} berdasarkan konfigurasi representasi numerik model.}{fig:overall-quality-by-precision}
+
+\babempatgambar{gambar/bab4new/overall_latency_by_precision.png}{\textwidth}{Perbandingan \textit{latency} berdasarkan konfigurasi representasi numerik model.}{fig:overall-latency-by-precision}
+
+\babempatgambar{gambar/bab4new/overall_memory_by_precision_int8.png}{\textwidth}{Perbandingan kebutuhan memori GPU berdasarkan konfigurasi representasi numerik model, termasuk hasil tambahan INT8 WO A16W8.}{fig:overall-memory-by-precision}
+
+Gambar~\ref{fig:overall-quality-by-precision} merangkum kualitas keluaran dan kualitas \textit{retrieval} berdasarkan konfigurasi representasi numerik model. Pada kelompok non-RAG, FP16 memperoleh rata-rata \textit{cosine similarity} tertinggi sebesar 0.6780, diikuti 4-bit NF4 sebesar 0.6611 dan FP32 sebesar 0.6582. Nilai ini dipengaruhi oleh hasil audio, karena FP32 pada audio hanya valid pada 4 data. Pada kelompok RAG \textit{fixed-size}, FP16 memperoleh rata-rata kualitas tertinggi sebesar 0.7212, diikuti FP32 sebesar 0.6784 dan 4-bit NF4 sebesar 0.6661. Pada kelompok RAG \textit{recursive}, FP32 memperoleh rata-rata kualitas tertinggi sebesar 0.6328, diikuti FP16 sebesar 0.6041 dan 4-bit NF4 sebesar 0.5804.
+
+Gambar~\ref{fig:overall-latency-by-precision} menunjukkan bahwa 4-bit NF4 secara umum memiliki rata-rata \textit{latency} paling rendah ketika seluruh kelompok pengujian dilihat secara agregat. Pada kelompok non-RAG, 4-bit NF4 memperoleh rata-rata \textit{latency} sebesar 6.4444 detik, lebih rendah dibandingkan FP16 sebesar 11.5530 detik dan FP32 sebesar 30.3218 detik. Pada RAG \textit{fixed-size}, 4-bit NF4 memperoleh rata-rata \textit{latency} sebesar 3.8973 detik, lebih rendah dibandingkan FP16 sebesar 7.7408 detik dan FP32 sebesar 20.5320 detik. Pada RAG \textit{recursive}, 4-bit NF4 memperoleh 4.1457 detik, FP16 memperoleh 7.8551 detik, dan FP32 memperoleh 20.2258 detik. Namun, angka agregat ini perlu dibaca bersama hasil per skenario, karena FP32 pada audio hanya valid pada sebagian data.
+
+Gambar~\ref{fig:overall-memory-by-precision} menunjukkan perbandingan kebutuhan memori GPU berdasarkan konfigurasi representasi numerik model. Berbeda dengan grafik kualitas dan \textit{latency} agregat yang hanya menggunakan konfigurasi utama FP32, FP16, dan 4-bit NF4, grafik memori GPU juga menampilkan INT8 WO A16W8 sebagai hasil pengujian tambahan pada konfigurasi \textit{fixed-size}. Penambahan INT8 dilakukan untuk melengkapi pembacaan kebutuhan sumber daya pada konfigurasi representasi numerik rendah yang juga digunakan dalam pengujian tambahan \textit{latency}.
+
+Rata-rata \textit{GPU peak used} pada FP32 adalah 11250.3200 MB, FP16 sebesar 8768.7200 MB, INT8 WO A16W8 sebesar 6796.1000 MB, dan 4-bit NF4 sebesar 4027.8000 MB. Hasil ini menunjukkan bahwa INT8 WO A16W8 membutuhkan memori GPU lebih rendah dibandingkan FP32 dan FP16, tetapi masih lebih tinggi dibandingkan 4-bit NF4. Secara relatif, INT8 WO A16W8 menurunkan kebutuhan memori GPU sekitar 39.6\% dibandingkan FP32 dan sekitar 22.5\% dibandingkan FP16. Namun, kebutuhan memorinya masih sekitar 68.7\% lebih tinggi dibandingkan 4-bit NF4.
+
+Dengan demikian, 4-bit NF4 tetap menjadi konfigurasi paling hemat memori GPU, sedangkan INT8 WO A16W8 menempati posisi menengah antara FP16 dan 4-bit NF4. Temuan ini sejalan dengan karakteristik INT8 WO yang mengurangi presisi bobot model menjadi 8-bit, tetapi tidak menekan kebutuhan memori serendah kuantisasi 4-bit NF4. Oleh karena itu, INT8 lebih tepat dibaca sebagai konfigurasi yang kuat untuk menurunkan \textit{latency} pada pengujian tambahan fixed-size, sedangkan 4-bit NF4 tetap menjadi konfigurasi utama untuk prioritas penghematan memori GPU.
+
+Secara keseluruhan, FP32 tidak dapat dianggap selalu paling unggul meskipun menggunakan representasi numerik penuh. FP32 kuat pada skenario teks dan citra tertentu, tetapi kurang stabil pada skenario audio karena keterbatasan memori. FP16 menjadi konfigurasi yang paling seimbang pada banyak skenario RAG, terutama pada konfigurasi \textit{fixed-size}. Sementara itu, 4-bit NF4 tetap menjadi konfigurasi paling penting untuk kebutuhan penghematan memori GPU. Hasil tambahan INT8 WO A16W8 menunjukkan posisi yang berbeda: konfigurasi ini tidak sehemat 4-bit NF4 dari sisi memori, tetapi mampu memberikan \textit{latency} rendah pada pengujian tambahan fixed-size. Dengan demikian, pemilihan konfigurasi tidak hanya bergantung pada jumlah bit, tetapi juga pada tujuan optimasi, apakah diarahkan pada kualitas keluaran, waktu respons, atau efisiensi memori GPU.
+
+% =========================================================
+\section{Analisis Trade-Off Kualitas, Latency, dan Memori GPU}
+\label{sec:analisis-trade-off}
+
+Bagian ini menganalisis hubungan antara kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU. Analisis dilakukan secara deskriptif-komparatif berdasarkan hasil grafik dan tabel yang telah disajikan pada bagian sebelumnya. Fokus analisis bukan hanya menentukan konfigurasi dengan nilai tertinggi pada satu metrik, melainkan memahami konsekuensi pemilihan konfigurasi terhadap kualitas jawaban, waktu respons, keberhasilan pemrosesan, dan kebutuhan memori GPU.
+
+\subsection{Trade-Off pada Skenario Teks}
+\label{subsec:trade-off-teks}
+
+Pada skenario teks, konfigurasi FP32 dan FP16 menunjukkan performa kualitas yang paling kuat. Pada \textit{text-only RAG fixed-size}, FP32 dan FP16 memperoleh BLEU-1 sebesar 0.7823 dan ROUGE-L F1 sebesar 0.8510. Nilai ini lebih tinggi dibandingkan 4-bit NF4 yang memperoleh BLEU-1 sebesar 0.6249 dan ROUGE-L F1 sebesar 0.7042. Pada konfigurasi \textit{recursive}, FP32 dan FP16 juga memperoleh nilai yang sama, yaitu BLEU-1 sebesar 0.6697 dan ROUGE-L F1 sebesar 0.7244, sedangkan 4-bit NF4 lebih rendah dengan BLEU-1 sebesar 0.6287 dan ROUGE-L F1 sebesar 0.6679.
+
+Dari sisi \textit{retrieval}, konfigurasi \textit{fixed-size} menghasilkan \textit{context precision} yang lebih tinggi dibandingkan \textit{recursive}. Pada \textit{text-only RAG fixed-size}, nilai \textit{context precision} berada pada rentang 0.9454 sampai 0.9593, sedangkan pada \textit{text-only RAG recursive} berada pada rentang 0.8739 sampai 0.8822. Perbedaan ini menunjukkan bahwa pada pertanyaan teks berbasis dokumen, potongan konteks yang lebih panjang pada konfigurasi \textit{fixed-size} lebih mampu menjaga presisi informasi yang dikembalikan oleh proses \textit{retrieval}.
+
+Dari sisi \textit{latency}, FP32 memiliki waktu respons paling rendah pada hasil evaluasi RAG, sedangkan FP16 memiliki \textit{latency profiling} paling rendah pada profiling \textit{text-only RAG fixed-size}. Perbedaan ini menunjukkan bahwa hasil \textit{latency} dapat dipengaruhi oleh cara pengukuran, alur evaluasi, dan beban pemrosesan yang terjadi pada saat profiling. Namun, pola umum yang terlihat adalah 4-bit NF4 tidak memberikan keuntungan waktu pada skenario teks. Dengan demikian, untuk skenario teks, FP16 dan FP32 lebih layak dibandingkan 4-bit NF4 apabila prioritas utamanya adalah kualitas jawaban.
+
+\subsection{Trade-Off pada Skenario Citra}
+\label{subsec:trade-off-citra}
+
+Pada skenario citra, hasil pengujian menunjukkan perbedaan antara kemampuan pemahaman citra secara mandiri dan kualitas jawaban akhir pada \textit{pipeline} RAG multimodal. Pada \textit{image-only}, FP32 memperoleh \textit{cosine similarity} tertinggi sebesar 0.7175 dan \textit{latency} terendah sebesar 2.4671 detik. Namun, pada \textit{text-image RAG fixed-size}, FP16 menghasilkan kualitas jawaban tertinggi dengan BLEU-1 sebesar 0.7126 dan ROUGE-L F1 sebesar 0.7594.
+
+Perbedaan tersebut menunjukkan bahwa kualitas pemahaman citra secara mandiri tidak selalu berbanding lurus dengan kualitas jawaban akhir pada \textit{text-image RAG}. Pada \textit{text-image RAG}, jawaban akhir tidak hanya ditentukan oleh kemampuan model visual, tetapi juga oleh konteks dokumen hasil \textit{retrieval}, penggabungan konteks visual dan tekstual, serta kesesuaian formulasi jawaban terhadap \textit{ground truth}. Oleh karena itu, FP32 yang unggul pada \textit{image-only} tidak otomatis menjadi konfigurasi terbaik pada \textit{text-image RAG fixed-size}.
+
+Dari sisi konfigurasi \textit{chunking}, \textit{fixed-size} lebih unggul dibandingkan \textit{recursive} pada kualitas jawaban dan kualitas \textit{retrieval} secara umum. Pada \textit{text-image RAG fixed-size}, rata-rata BLEU-1 lintas konfigurasi adalah 0.5700 dan ROUGE-L F1 sebesar 0.6209, sedangkan pada \textit{text-image RAG recursive} rata-rata BLEU-1 adalah 0.4590 dan ROUGE-L F1 sebesar 0.5096. Namun, \textit{recursive} memiliki rata-rata \textit{latency} lebih rendah. Dengan demikian, pada skenario citra terdapat trade-off antara kualitas jawaban dan waktu respons, terutama ketika membandingkan konfigurasi \textit{fixed-size} dan \textit{recursive}.
+
+\subsection{Trade-Off pada Skenario Audio}
+\label{subsec:trade-off-audio}
+
+Pada skenario audio, 4-bit NF4 memberikan keuntungan paling jelas. Pada \textit{audio-only}, 4-bit NF4 berhasil memproses seluruh data, memperoleh \textit{cosine similarity} tertinggi sebesar 0.6441, dan menghasilkan \textit{latency} sebesar 2.5003 detik. FP16 juga berhasil memproses seluruh data, tetapi \textit{latency}-nya lebih tinggi sebesar 17.2661 detik. FP32 hanya berhasil pada 4 dari 10 data dan membutuhkan \textit{latency} sebesar 58.1765 detik pada data yang berhasil.
+
+Pola serupa juga terlihat pada skenario \textit{text-audio RAG}. Pada \textit{text-audio RAG fixed-size}, 4-bit NF4 memperoleh BLEU-1 sebesar 0.4782 dan ROUGE-L F1 sebesar 0.5182, lebih tinggi dibandingkan FP16. Selain itu, 4-bit NF4 memiliki \textit{latency} sebesar 5.0453 detik, jauh lebih rendah dibandingkan FP16 sebesar 19.7073 detik. Pada \textit{text-audio RAG recursive}, 4-bit NF4 juga memiliki \textit{latency} paling rendah sebesar 6.2795 detik dan kualitas jawaban sedikit lebih tinggi dibandingkan FP16.
+
+Dari sisi keberhasilan pemrosesan, 4-bit NF4 dan FP16 lebih stabil dibandingkan FP32 pada skenario audio. FP32 gagal pada sebagian data karena \textit{OutOfMemoryError}. Hal ini menunjukkan bahwa skenario audio sangat dipengaruhi oleh kebutuhan memori model. Dengan demikian, pada skenario audio, 4-bit NF4 bukan hanya konfigurasi yang hemat memori, tetapi juga konfigurasi yang lebih layak secara praktis karena mampu memproses seluruh data dengan waktu respons lebih rendah.
+
+\subsection{Trade-Off Memori GPU dan Latency}
+\label{subsec:trade-off-memori-latency}
+
+Analisis profiling menunjukkan bahwa 4-bit NF4 konsisten menurunkan kebutuhan memori GPU pada seluruh skenario. Rata-rata \textit{GPU peak used} pada 4-bit NF4 adalah 4027.8000 MB, jauh lebih rendah dibandingkan FP16 sebesar 8768.7200 MB dan FP32 sebesar 11250.3200 MB. Hasil ini menegaskan fungsi utama 4-bit NF4 sebagai konfigurasi yang dirancang untuk mengurangi jejak memori GPU.
+
+Namun, penghematan memori tidak selalu menghasilkan \textit{latency} yang lebih rendah. Pada \textit{text-only RAG fixed-size}, 4-bit NF4 memiliki \textit{GPU peak used} paling rendah sebesar 1725.8 MB, tetapi \textit{latency profiling}-nya sebesar 0.9475 detik, lebih tinggi dibandingkan FP32 dan FP16. Pada \textit{image-only}, 4-bit NF4 juga paling hemat memori dengan 2138.0 MB, tetapi \textit{latency profiling}-nya 3.2506 detik, lebih tinggi dibandingkan FP32 dan FP16. Pada \textit{text-image RAG fixed-size}, 4-bit NF4 menggunakan memori paling rendah sebesar 2288.0 MB, tetapi FP16 memiliki \textit{latency profiling} lebih rendah.
+
+Sebaliknya, pada skenario audio, penghematan memori 4-bit NF4 diikuti oleh penurunan \textit{latency}. Pada \textit{audio-only}, 4-bit NF4 menggunakan \textit{GPU peak used} sebesar 6993.6 MB dan memperoleh \textit{latency profiling} sebesar 1.1678 detik. Pada \textit{text-audio RAG fixed-size}, 4-bit NF4 juga menggunakan 6993.6 MB dan memperoleh \textit{latency profiling} sebesar 2.0724 detik. Hasil ini menunjukkan bahwa manfaat 4-bit NF4 paling kuat ketika model yang digunakan memiliki kebutuhan memori besar, seperti model audio.
+
+\babempatgambar{gambar/bab4new/tradeoff_quality_latency_memory.png}{\textwidth}{Analisis \textit{trade-off} antara kualitas keluaran, \textit{latency}, dan kebutuhan memori GPU.}{fig:tradeoff-quality-latency-memory}
+
+Gambar~\ref{fig:tradeoff-quality-latency-memory} merangkum hubungan antara kualitas, \textit{latency}, dan kebutuhan memori GPU pada konfigurasi RAG \textit{fixed-size}. FP16 memperoleh rata-rata kualitas RAG \textit{fixed-size} tertinggi sebesar 0.7212 dengan rata-rata \textit{latency} sebesar 7.7408 detik dan rata-rata \textit{GPU peak used} sebesar 8768.7200 MB. FP32 memperoleh kualitas sebesar 0.6784 dengan rata-rata \textit{latency} sebesar 20.5320 detik dan rata-rata \textit{GPU peak used} sebesar 11250.3200 MB. Sementara itu, 4-bit NF4 memperoleh kualitas sebesar 0.6661 dengan rata-rata \textit{latency} paling rendah sebesar 3.8973 detik dan rata-rata \textit{GPU peak used} paling rendah sebesar 4027.8000 MB.
+
+Berdasarkan hubungan tersebut, FP16 dapat dilihat sebagai konfigurasi yang paling seimbang untuk kualitas RAG secara umum, terutama pada skenario teks dan citra. Sementara itu, 4-bit NF4 menjadi konfigurasi yang paling efisien dari sisi memori dan \textit{latency} agregat, tetapi kualitasnya tidak selalu tertinggi pada skenario teks dan citra. FP32 tidak memberikan keuntungan yang konsisten karena kebutuhan memorinya tinggi dan tidak stabil pada skenario audio. Dengan demikian, pemilihan konfigurasi harus disesuaikan dengan prioritas penggunaan dan karakteristik modalitas.
+
+% =========================================================
+
+% =========================================================
+\section{Keterbatasan Pengujian Tambahan}
+\label{sec:keterbatasan-pengujian-tambahan}
+
+Pengujian tambahan INT8 pada penelitian ini memiliki ruang lingkup yang terbatas. Pertama, INT8 hanya diuji pada konfigurasi \textit{fixed-size} karena konfigurasi tersebut merupakan konfigurasi utama sistem. Oleh karena itu, hasil INT8 tidak digunakan untuk membandingkan performa pada konfigurasi \textit{recursive}. Kedua, pengujian tambahan INT8 difokuskan pada \textit{latency}, sedangkan CP dan CR tidak dihitung ulang. Hal ini dilakukan karena CP dan CR berkaitan dengan kualitas \textit{retrieval}, sementara pengujian tambahan ini bertujuan membaca pengaruh konfigurasi representasi numerik terhadap waktu respons.
+
+Ketiga, konfigurasi INT8 yang digunakan adalah INT8 \textit{Weight-Only} A16W8 pada pipeline Hugging Face Transformers dan TorchAO. Dengan demikian, hasilnya merepresentasikan performa INT8 pada perangkat lunak dan konfigurasi pipeline penelitian ini, bukan klaim performa optimal seluruh implementasi INT8 pada seluruh mesin inferensi. Keempat, hasil FP32 \textit{strict} digunakan untuk memperjelas pembacaan FP32 penuh tanpa TF32. Hasil ini tidak menghapus hasil pengujian utama, tetapi membantu menjelaskan mengapa FP32 awal dapat terlihat sangat cepat pada beberapa skenario.
+
+Berdasarkan keterbatasan tersebut, hasil pengujian tambahan sebaiknya dibaca sebagai pelengkap analisis \textit{latency}. Hasil utama kualitas jawaban dan kualitas \textit{retrieval} tetap mengacu pada pengujian utama FP32, FP16, dan 4-bit NF4, sedangkan hasil tambahan INT8 digunakan untuk memperkaya pembahasan mengenai efisiensi waktu respons pada konfigurasi utama sistem.
+
+
+\section{Rekomendasi Konfigurasi Sistem}
+\label{sec:rekomendasi-konfigurasi-sistem}
+
+Berdasarkan seluruh hasil pengujian, rekomendasi konfigurasi sistem disusun dengan mempertimbangkan prioritas penggunaan. Konfigurasi yang dipilih untuk kualitas jawaban belum tentu sama dengan konfigurasi yang dipilih untuk \textit{latency} rendah atau kebutuhan memori GPU rendah. Oleh karena itu, rekomendasi disajikan berdasarkan kebutuhan penggunaan, bukan berdasarkan satu metrik tunggal.
+
+\begin{longtable}{p{4.0cm} p{4.7cm} p{5.5cm}}
+    \caption{Rekomendasi konfigurasi sistem berdasarkan prioritas penggunaan}
+    \label{tab:rekomendasi-konfigurasi-bab4} \\
+    \hline
+    \textbf{Prioritas Penggunaan} & \textbf{Konfigurasi yang Direkomendasikan} & \textbf{Dasar Pertimbangan} \\
+    \hline
+    \endfirsthead
+
+    \multicolumn{3}{c}{\tablename\ \thetable\ -- lanjutan} \\
+    \hline
+    \textbf{Prioritas Penggunaan} & \textbf{Konfigurasi yang Direkomendasikan} & \textbf{Dasar Pertimbangan} \\
+    \hline
+    \endhead
+
+    \hline
+    \endfoot
+
+    \hline
+    \endlastfoot
+
+    Kualitas jawaban pada pertanyaan teks & \textit{Text-only RAG fixed-size} dengan FP16 & FP16 memperoleh kualitas jawaban sangat tinggi pada pengujian utama dengan BLEU-1 sebesar 0.7823 dan ROUGE-L F1 sebesar 0.8510. FP16 juga memiliki CP sedikit lebih tinggi dibanding FP32 pada pengujian utama. \\
+
+    Kualitas jawaban pada masukan citra dalam pipeline RAG & \textit{Text-image RAG fixed-size} dengan FP16 & Pada \textit{text-image RAG fixed-size}, FP16 memperoleh BLEU-1 tertinggi sebesar 0.7126 dan ROUGE-L F1 tertinggi sebesar 0.7594. Dengan demikian, FP16 paling sesuai ketika prioritasnya adalah kualitas jawaban pada pipeline RAG berbasis citra. \\
+
+    Waktu respons rendah pada konfigurasi utama & INT8 WO A16W8 + TF32 ON pada konfigurasi \textit{fixed-size} & Pada pengujian tambahan \textit{fixed-size}, INT8 memperoleh \textit{latency} terendah pada \textit{text-only RAG}, \textit{image-only}, \textit{audio-only}, \textit{text-image RAG}, dan \textit{text-audio RAG}. \\
+
+    Kebutuhan memori GPU rendah & 4-bit NF4 & 4-bit NF4 menghasilkan rata-rata \textit{GPU peak used} paling rendah pada profiling memori GPU. Konfigurasi ini tetap penting ketika prioritas utama adalah menjalankan model pada GPU dengan kapasitas memori terbatas. \\
+
+    Konfigurasi utama sistem & Konfigurasi \textit{fixed-size} dengan pemilihan representasi numerik adaptif: FP16 untuk kualitas jawaban, INT8 untuk waktu respons, dan 4-bit NF4 untuk keterbatasan memori & Konfigurasi \textit{fixed-size} lebih stabil dibandingkan \textit{recursive} pada sebagian besar metrik kualitas. Pemilihan representasi numerik perlu disesuaikan dengan prioritas penggunaan karena konfigurasi terbaik dari sisi kualitas, \textit{latency}, dan memori GPU tidak selalu sama. \\
+\end{longtable}
+
+Tabel~\ref{tab:rekomendasi-konfigurasi-bab4} menunjukkan bahwa konfigurasi sistem yang direkomendasikan tidak bersifat tunggal untuk seluruh skenario. Untuk kualitas jawaban, FP16 tetap menjadi pilihan kuat, terutama pada \textit{text-only RAG} dan \textit{text-image RAG fixed-size}. Untuk waktu respons rendah, hasil pengujian tambahan menunjukkan bahwa INT8 WO A16W8 + TF32 ON menjadi konfigurasi paling efisien pada konfigurasi \textit{fixed-size}. Untuk keterbatasan memori GPU, 4-bit NF4 tetap menjadi pilihan penting karena mampu menurunkan kebutuhan memori model secara konsisten. Dengan demikian, konfigurasi akhir sistem perlu dipilih secara adaptif berdasarkan prioritas penggunaan.
+
+% =========================================================
+
+
+\section{Ringkasan Temuan Bab IV}
+\label{sec:ringkasan-temuan-bab4}
+
+Berdasarkan seluruh pengujian yang telah dilakukan, terdapat beberapa temuan utama yang menjawab fokus penelitian mengenai sistem \textit{question answering} multimodal berbasis Qwen dan RAG pada domain dokumen serta layanan ITS. Temuan pertama adalah bahwa konfigurasi \textit{fixed-size} lebih stabil dibandingkan konfigurasi \textit{recursive} pada sebagian besar skenario RAG. Pada \textit{text-only RAG}, \textit{fixed-size} menghasilkan kualitas jawaban dan \textit{context precision} yang lebih tinggi. Pada \textit{text-image RAG}, \textit{fixed-size} juga menghasilkan kualitas jawaban dan kualitas \textit{retrieval} yang lebih baik. Pada \textit{text-audio RAG}, \textit{fixed-size} unggul dari sisi kualitas jawaban, kualitas \textit{retrieval}, dan \textit{latency} pada konfigurasi FP16 dan 4-bit NF4. Dengan demikian, konfigurasi \textit{fixed-size} layak dipertahankan sebagai konfigurasi \textit{chunking} utama sistem.
+
+Temuan kedua adalah bahwa konfigurasi representasi numerik model memiliki pengaruh yang berbeda pada setiap modalitas. Pada pengujian utama, FP16 menjadi konfigurasi yang kuat untuk kualitas jawaban pada skenario RAG, terutama \textit{text-only RAG fixed-size} dan \textit{text-image RAG fixed-size}. Sementara itu, 4-bit NF4 tetap berperan penting untuk menurunkan kebutuhan memori GPU, khususnya pada skenario yang membutuhkan model dengan ukuran lebih besar seperti audio.
+
+Temuan ketiga adalah bahwa penghematan memori GPU tidak selalu berbanding lurus dengan penurunan \textit{latency}. Hasil profiling menunjukkan bahwa 4-bit NF4 selalu memberikan kebutuhan memori GPU paling rendah. Namun, pada skenario teks dan citra, 4-bit NF4 tidak selalu menjadi konfigurasi tercepat. Dengan demikian, efisiensi memori dan efisiensi waktu perlu dianalisis sebagai dua aspek yang berbeda.
+
+Temuan keempat diperoleh dari pengujian tambahan \textit{latency} pada konfigurasi \textit{fixed-size}. Konfigurasi INT8 WO A16W8 + TF32 ON menghasilkan \textit{latency} terendah pada \textit{text-only RAG fixed-size}, \textit{image-only}, \textit{audio-only}, \textit{text-image RAG fixed-size}, dan \textit{text-audio RAG fixed-size}. Hasil ini menunjukkan bahwa INT8 dapat menjadi pilihan yang efektif ketika prioritas sistem adalah waktu respons rendah. Namun, INT8 tidak selalu menghasilkan kualitas jawaban tertinggi, sehingga pemilihannya perlu disesuaikan dengan prioritas penggunaan.
+
+Temuan kelima adalah bahwa hasil FP32 awal perlu dibedakan dari FP32 \textit{strict}. Pada beberapa skenario, FP32 awal menghasilkan \textit{latency} yang sangat rendah. Setelah pengujian FP32 \textit{strict} dilakukan dengan TF32 dinonaktifkan, \textit{latency} meningkat secara signifikan pada skenario yang diuji ulang. Oleh karena itu, hasil FP32 awal memiliki indikasi kuat dipengaruhi oleh optimasi backend seperti TF32, sedangkan FP32 \textit{strict} digunakan sebagai pembanding FP32 penuh yang lebih hati-hati.
+
+Secara keseluruhan, hasil pengujian menunjukkan bahwa konfigurasi sistem \textit{question answering} multimodal berbasis Qwen dan RAG perlu dipilih berdasarkan \textit{trade-off} antara kualitas keluaran, kualitas \textit{retrieval}, \textit{latency}, dan kebutuhan memori GPU. Konfigurasi \textit{fixed-size} menjadi konfigurasi utama yang paling stabil. FP16 direkomendasikan ketika prioritasnya adalah kualitas jawaban, INT8 WO A16W8 direkomendasikan ketika prioritasnya adalah waktu respons rendah, sedangkan 4-bit NF4 direkomendasikan ketika prioritasnya adalah penghematan memori GPU.

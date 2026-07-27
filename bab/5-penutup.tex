@@ -1,0 +1,40 @@
+\chapter{PENUTUP}
+\label{chap:penutup}
+
+\section{Kesimpulan}
+\label{sec:kesimpulan}
+
+Berdasarkan hasil implementasi, pengujian, dan analisis terhadap sistem \textit{question answering} multimodal berbasis model Qwen dengan metode \textit{Retrieval-Augmented Generation} (RAG), diperoleh beberapa kesimpulan sebagai berikut:
+
+\begin{enumerate}[nolistsep]
+
+  \item Sistem \textit{question answering} multimodal berbasis model Qwen dan RAG berhasil dibangun untuk menangani masukan teks, citra, dan audio. Sistem mampu memproses pertanyaan teks melalui model Qwen2.5, memanfaatkan informasi visual melalui model Qwen2-VL, serta memproses masukan audio menggunakan model Qwen2-Audio. Selain itu, sistem juga dilengkapi fitur manajemen dokumen untuk mendukung proses penambahan, penghapusan, penampilan, dan pembangunan ulang indeks dokumen.
+
+  \item Hasil pengujian menunjukkan bahwa performa sistem berbeda pada setiap modalitas. Pada skenario \textit{image-only}, FP32 menghasilkan kualitas semantik dan \textit{latency} terbaik. Pada skenario \textit{audio-only}, 4-bit NF4 menjadi konfigurasi paling layak karena berhasil memproses seluruh data, memperoleh nilai \textit{cosine similarity} tertinggi, dan menghasilkan \textit{latency} paling rendah. Hal ini menunjukkan bahwa pemilihan konfigurasi representasi numerik model perlu mempertimbangkan karakteristik modalitas.
+
+  \item Pada skenario berbasis RAG, konfigurasi \textit{fixed-size chunking} lebih stabil dibandingkan konfigurasi \textit{recursive}. Konfigurasi \textit{fixed-size} menghasilkan kualitas jawaban dan kualitas \textit{retrieval} yang lebih baik pada sebagian besar skenario, terutama pada \textit{text-only RAG}, \textit{text-image RAG}, dan \textit{text-audio RAG}. Dengan demikian, konfigurasi \textit{fixed-size} layak dipertahankan sebagai konfigurasi \textit{chunking} utama dalam sistem.
+
+  \item Hasil perbandingan FP32, FP16, dan 4-bit NF4 menunjukkan bahwa tidak ada satu konfigurasi yang selalu unggul pada seluruh skenario. FP32 dan FP16 lebih kuat pada skenario teks, FP16 menghasilkan kualitas jawaban terbaik pada \textit{text-image RAG fixed-size}, sedangkan 4-bit NF4 paling efektif pada skenario audio dan kondisi GPU terbatas. Hasil profiling juga menunjukkan bahwa 4-bit NF4 memberikan penghematan memori GPU paling besar, tetapi penghematan memori tidak selalu diikuti oleh penurunan \textit{latency} pada semua skenario.
+
+  \item Berdasarkan keseluruhan hasil pengujian, konfigurasi sistem yang paling sesuai adalah penggunaan \textit{fixed-size chunking} dengan pemilihan representasi numerik yang adaptif terhadap modalitas. FP16 direkomendasikan untuk skenario teks dan citra RAG ketika kualitas jawaban menjadi prioritas, sedangkan 4-bit NF4 direkomendasikan untuk skenario audio dan kondisi GPU terbatas. Strategi ini memberikan keseimbangan yang lebih baik antara kualitas keluaran, kualitas \textit{retrieval}, \textit{latency}, dan kebutuhan memori GPU.
+
+\end{enumerate}
+
+\section{Saran}
+\label{chap:saran}
+
+Berdasarkan hasil penelitian dan keterbatasan yang ditemukan selama proses implementasi serta pengujian, terdapat beberapa saran untuk pengembangan lebih lanjut sebagai berikut:
+
+\begin{enumerate}[nolistsep]
+
+  \item Penelitian selanjutnya dapat memperluas jumlah dan variasi data uji, baik pada pertanyaan teks, citra, maupun audio. Penambahan data dengan variasi bentuk pertanyaan, kualitas citra, durasi audio, dan kondisi perekaman dapat memberikan gambaran performa sistem yang lebih menyeluruh.
+
+  \item Pengembangan berikutnya dapat menguji model Qwen dengan ukuran parameter atau varian yang berbeda. Pengujian terhadap model yang lebih besar, lebih ringan, atau model multimodal lain dapat digunakan untuk melihat pengaruh arsitektur model terhadap kualitas jawaban, \textit{latency}, dan kebutuhan memori GPU.
+
+  \item Konfigurasi \textit{chunking} dan \textit{retrieval} dapat dikembangkan lebih lanjut dengan variasi ukuran \textit{chunk}, nilai \textit{overlap}, strategi \textit{reranking}, atau pendekatan \textit{semantic chunking}. Pengembangan ini dapat membantu meningkatkan relevansi konteks yang digunakan dalam proses RAG.
+
+  \item Evaluasi sistem dapat dilengkapi dengan penilaian kualitatif terhadap jawaban yang dihasilkan. Selain metrik otomatis seperti BLEU-1, ROUGE-L F1, \textit{context precision}, \textit{context recall}, dan \textit{cosine similarity}, penilaian manusia dapat digunakan untuk mengevaluasi faktualitas, kelengkapan, keterbacaan, dan kesesuaian jawaban terhadap kebutuhan pengguna.
+
+  \item Untuk implementasi pada lingkungan nyata, sistem dapat dikembangkan dengan mekanisme pemilihan konfigurasi otomatis berdasarkan modalitas masukan dan ketersediaan sumber daya GPU. Dengan demikian, sistem dapat menggunakan konfigurasi yang lebih sesuai, misalnya FP16 untuk teks dan citra RAG serta 4-bit NF4 untuk audio atau kondisi VRAM terbatas.
+
+\end{enumerate}
